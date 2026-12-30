@@ -1,18 +1,15 @@
 # agentDAC · 智能体设备门禁
 
-
 [![CI](https://github.com/suosuosi/agentDAC/actions/workflows/ci.yml/badge.svg)](https://github.com/suosuosi/agentDAC/actions/workflows/ci.yml)
-**Give your AI agents gated, human-approved access to your home servers — without ever handing them your credentials.**
-**给家庭 AI 助手加上「服务端强制人审」的设备操作网关：AI 零凭据、每次操作主人手机放行、全量审计。**
 
-大多数 MCP / 工具服务器把能力直接交给模型；agentDAC 在中间加了一道**门**：
-模型必须先向主人索要手机 6 位验证码（TOTP）开窗，才能在窗口内执行受控操作。
-主人是唯一的守门人，AI 是永远拿不到钥匙的访客。
+> **让 AI 替你干活，但开不开门——你说了算。**
+
+你让 AI 帮忙管服务器：查状态、改配置、重启服务，确实好用。可一旦把权限直接交给它，它做什么你管不住——手一抖就是大事故。agentDAC 在 AI 和你的设备中间加了一道门：**AI 每次想动手，都得先找你要手机上的 6 位验证码**；你批了，它才能进一个限时窗口，而且只能执行你划定的命令范围。整个过程 AI 拿不到设备的任何密码和私钥——它手里只有一张你签发的通行证，每一步操作都记录在案、随时可查。
 
 ```
-AI 信任域（任意 MCP/REST 客户端）──token + 手机码──▶ 门房信任域（agentDAC 容器）──自持密钥 SSH──▶ 你的设备
-                                                    ▲
-                                    人类（管理后台 / 手机验证码）──唯一入口
+你的 AI ── 通行证 + 手机验证码 ──▶ agentDAC 网关 ── 网关自持密钥 ──▶ 你的设备
+                                        ▲
+                        你（管理后台 / 手机验证码）—— 唯一能开门的人
 ```
 
 ## 核心特性
