@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block body %}
+<div class="crumb" style="color:#909399;font-size:12px;margin-bottom:14px">模板导入 · 人工审阅</div>
+<h1 style="font-size:20px;margin-bottom:4px">审阅模板「{{ raw.name }}」</h1>
+<p class="lead muted" style="margin-bottom:18px">模板 = 一组设备操作命令的清单。导入前请逐条审阅下面的命令——<b>确认无误才生效</b>。</p>
+{% if err %}<div class="alert al-error">{{ err }}</div>{% endif %}
+<div class="card"><div class="card-header"><h3>模板信息</h3></div><div class="card-body">
+<div class="kv" style="display:grid;grid-template-columns:150px 1fr;gap:8px;font-size:13px">
+<b>模板 ID</b><span><code>{{ raw.template_id }}</code> {% if raw.template_id in templates %}<span class="badge b-danger">与内置模板重名——将拒绝导入</span>{% endif %}</span>
+<b>显示名</b><span>{{ raw.name }}</span>
+<b>说明</b><span>{{ raw.desc }}</span>
+<b>装钥方式</b><span>{{ raw.family }}</span>
+<b>默认三道门</b><span>验证码{{ '开' if raw.defaults.totp_required else '关' }} · {{ raw.defaults.cmd_mode }} · 窗口 {{ raw.defaults.time_minutes }} 分钟</span></div></div></div>
+<div class="card"><div class="card-header"><h3>📋 将登记的操作命令（{{ raw.ops | length }} 条）</h3></div><div class="card-body" style="padding-top:8px">
+<table><thead><tr><th>操作</th><th>说明</th><th>命令（原文）</th><th>风险</th><th>参数规则</th></tr></thead>
+<tbody>{% for o in raw.ops %}<tr>
+<td><b>{{ o.label }}</b><div class="dev-meta">{{ o.op }}</div></td><td>{{ o.desc }}</td>
+<td><code>{{ o.template }}</code></td>
+<td>{% if o.risk == 'write' %}<span class="badge b-orange">动手</span>{% else %}<span class="badge b-blue">只读</span>{% endif %}</td>
+<td class="dev-meta">{% for k, v in (o.params or {}).items() %}{{ k }}: {{ v }}{% endfor %}</td></tr>{% endfor %}</tbody></table></div></div>
+<form method="post" action="/ui/templates/confirm">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="payload" value="{{ payload }}">
+  <button class="btn btn-primary">✅ 已审阅，确认导入</button>
+  <a class="btn btn-ghost" href="/ui/devices">取消</a></form>
+{% endblock %}

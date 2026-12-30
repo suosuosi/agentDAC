@@ -1,0 +1,118 @@
+{% extends "base.html" %}{% block body %}
+<div class="crumb" style="color:#909399;font-size:12px;margin-bottom:14px">agent 管理</div>
+<h1 style="font-size:20px;margin-bottom:4px">agent 管理</h1>
+<p class="lead muted" style="margin-bottom:18px">每个 agent 一张<b>通行证</b>：出事可单独停用、审计可区分是谁干的。通行证只显示一次。</p>
+{% if msg %}<div class="alert al-success"><span>✅</span><span>{{ msg }}</span></div>{% endif %}
+{% if err %}<div class="alert al-error"><span>⛔</span><span>{{ err }}</span></div>{% endif %}
+{% if token_info %}
+<div class="card" style="border-color:#b9cdfd;background:#f7faff">
+  <div class="card-body">
+    {% if token_info.reset %}<div class="alert al-warn" style="margin-bottom:10px"><span>🔄</span><span>助手「{{ token_info.name }}」的 Token 已重置，<b>旧 Token 立即失效</b>。</span></div>
+    {% else %}<div class="alert al-success" style="margin-bottom:10px"><span>✅</span><span>助手「{{ token_info.name }}」已创建（范围：{{ '全部设备' if '*' in token_info.scope else token_info.scope|join('、') }}）。<b>Token 只显示这一次</b>。</span></div>{% endif %}
+    <div class="token-box">{{ token_info.token }}</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+      <button class="btn btn-primary btn-sm" onclick="copyText('{{ token_info.token | e }}')">📋 复制 Token</button>
+    </div>
+    <div class="gate" style="margin-bottom:12px">
+      <div class="gate-head"><div><div class="gate-title">⚡ 方式一 · MCP 接入（推荐）</div>
+        <div class="gate-desc">支持 MCP 的 AI 客户端，把下面配置加进 MCP 设置即可（一次性）。AI 自动发现工具，无需交接说明；纪律由网关随 instructions 自动下发；验证码设备会提示它向你要 6 位码。</div></div></div>
+      <div class="gate-body" style="display:block;border-top:none;padding-top:10px;margin-top:6px">
+        <pre class="handoff">{{ token_info.mcp }}</pre>
+        <div style="text-align:right;margin-top:8px"><button class="btn btn-ghost btn-sm" onclick="copyText(document.getElementById('mcp-cfg').textContent)">📋 复制 MCP 配置</button></div>
+        <pre class="handoff" id="mcp-cfg" style="display:none">{{ token_info.mcp }}</pre>
+      </div>
+    </div>
+    <div class="gate">
+      <div class="gate-head"><div><div class="gate-title">📜 方式二 · REST API 交接说明（兜底）</div>
+        <div class="gate-desc">适用于不支持 MCP 的 AI：整段复制交给它（粘贴为系统提示词）。</div></div></div>
+      <div class="gate-body" style="display:block;border-top:none;padding-top:10px;margin-top:6px">
+        <pre class="handoff">{{ token_info.handoff }}</pre>
+        <div style="text-align:right;margin-top:8px"><button class="btn btn-ghost btn-sm" onclick="copyText(document.getElementById('ho-cfg').textContent)">📋 复制整段说明</button></div>
+        <pre class="handoff" id="ho-cfg" style="display:none">{{ token_info.handoff }}</pre>
+      </div>
+    </div>
+    {% if token_info.view_only %}<div class="hint" style="font-size:12px;color:var(--text-3)">通行证只显示一次：本页 Token 为占位符，请替换为创建时保存的完整 Token 再交给 AI。</div>{% endif %}
+  </div>
+</div>
+{% endif %}
+
+
+<!-- ============ AI 助手 ============ -->
+<div class="card">
+  <div class="card-header">
+    <h3>🤖 agent（通行证）<span class="card-sub">一个助手一个 token，发给你的 AI agent 使用</span></h3>
+    <button class="btn btn-primary" onclick="openAssistant()">＋ 添加助手</button>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>助手</th><th>可操作设备</th><th>今日会话</th><th>状态</th><th style="width:340px">操作</th></tr></thead>
+      <tbody>
+      {% for c in clients %}
+      <tr>
+        <td><div class="dev-cell"><div class="dev-icon">🤖</div><div><div class="dev-name">{{ c.name }}</div><div class="dev-meta">范围：{{ '全部设备' if '*' in c.devices else c.devices|join('、') }}</div></div></div></td>
+        <td>{% if '*' in c.devices %}<span class="badge b-blue"><span class="dot"></span>全部设备</span>
+          {% else %}<span class="badge b-gray"><span class="dot"></span>{{ c.devices|join('、') }}</span>{% endif %}</td>
+        <td>{{ c.used }} / {{ c.limit }}</td>
+        <td>{% if c.enabled %}<span class="badge b-green"><span class="dot"></span>启用</span>{% else %}<span class="badge b-gray"><span class="dot"></span>停用</span>{% endif %}</td>
+        <td><div class="op-btns">
+          <a class="btn btn-ghost btn-sm" href="/ui/assistants/handoff?name={{ c.name }}">📖 接入方式</a>
+          <form class="inline-form" method="post" action="/ui/assistants">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="do" value="reset">
+            <input type="hidden" name="name" value="{{ c.name }}">
+            <button class="btn btn-ghost btn-sm" type="submit">🔄 重置 Token</button></form>
+          <form class="inline-form" method="post" action="/ui/assistants">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="do" value="toggle">
+            <input type="hidden" name="name" value="{{ c.name }}">
+            <button class="btn btn-ghost btn-sm" type="submit">{{ '停用' if c.enabled else '启用' }}</button></form>
+          <form class="inline-form" method="post" action="/ui/assistants">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="do" value="del">
+            <input type="hidden" name="name" value="{{ c.name }}">
+            <button class="btn btn-danger-o btn-sm" type="submit">删除</button></form>
+        </div></td>
+      </tr>
+      {% else %}<tr><td colspan="5"><div class="empty">还没有助手 — 添加一个并把接入配置交给你的 AI</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+
+<dialog id="dlg-assistant">
+  <div class="d-head"><h3>＋ 添加 AI 助手</h3><button class="d-x" onclick="dlgAssistant.close()">✕</button></div>
+  <form method="post" action="/ui/assistants">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="do" value="create">
+    <input type="hidden" name="devices" id="as-devices" value="*">
+    <div class="d-body">
+      <div class="form-group"><label>助手名称</label><input class="fi" name="name" placeholder="例如：小助手" required>
+        <div class="hint">只能含字母数字-_</div></div>
+      <div class="form-group"><label>可操作设备 <span class="card-sub">最小授权：范围外的设备它连名字都拿不到</span></label>
+        <label style="display:flex;align-items:center;gap:9px;padding:7px 2px;font-size:13.5px;cursor:pointer">
+          <input type="checkbox" id="as-all" checked onchange="asAllChange(this)"> <b>全部设备</b></label>
+        <div id="as-dev-list" style="border:1px solid #d6dce6;border-radius:9px;padding:2px 14px">
+        {% for d in devices %}
+          <label class="as-dev-lb" style="display:flex;align-items:center;gap:9px;padding:7px 2px;font-size:13.5px;cursor:pointer;opacity:.45;border-top:1px dashed #eef1f5">
+            <input type="checkbox" class="as-dev" disabled name="devopt" value="{{ d.name }}"> {{ {'unraid':'💾','mikrotik':'🌐','openwrt':'🌐'}.get(d.template, '🐧') }} {{ d.name }}</label>
+        {% endfor %}</div>
+        <div class="hint">默认「全部设备」；取消勾选后可精确指定。可用操作还受各设备命令白名单约束。</div></div>
+    </div>
+    <div class="d-foot"><button class="btn btn-ghost" type="button" onclick="dlgAssistant.close()">取消</button>
+      <button class="btn btn-primary" type="submit">创建并生成 Token</button></div>
+  </form>
+</dialog>
+<script>
+const dlgAssistant=document.getElementById('dlg-assistant');
+function openAssistant(){dlgAssistant.showModal()}
+function asAllChange(cb){
+  document.querySelectorAll('.as-dev').forEach(c=>{c.checked=false;c.disabled=cb.checked});
+  document.querySelectorAll('.as-dev-lb').forEach(l=>l.style.opacity=cb.checked?'.45':'1');
+  document.getElementById('as-devices').value='*';
+}
+document.querySelectorAll('.as-dev').forEach(c=>c.addEventListener('change',()=>{
+  if(document.getElementById('as-all').checked)return;
+  const any=[...document.querySelectorAll('.as-dev')].some(x=>x.checked);
+  document.querySelectorAll('.as-dev-lb').forEach(l=>l.style.opacity=any?'1':'.45');
+}));
+</script>
+{% endblock %}

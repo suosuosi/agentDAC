@@ -1,0 +1,53 @@
+{% extends "base.html" %}{% block body %}
+<div class="page-title">总览</div>
+<div class="page-desc">门禁系统运行状态一览 · 网关 {{ host }}</div>
+<div class="stats">
+  <div class="stat-card"><div class="stat-ico blue">🖥️</div><div><div class="stat-val">{{ devices | length }}</div>
+    <div class="stat-label">受管设备 · 在线 {{ online }} / 停用 {{ devices | rejectattr('enabled') | list | length }}</div></div></div>
+  <div class="stat-card"><div class="stat-ico green">🔓</div><div><div class="stat-val">{{ sessions | length }}</div>
+    <div class="stat-label">活跃操作窗口</div></div></div>
+  <div class="stat-card"><div class="stat-ico orange">⚡</div><div><div class="stat-val">{{ today_exec }}</div>
+    <div class="stat-label">近期执行次数（最近 500 条内）</div></div></div>
+  <div class="stat-card"><div class="stat-ico violet">🤖</div><div><div class="stat-val">{{ clients | selectattr('enabled') | list | length }}</div>
+    <div class="stat-label">AI 助手 · 共 {{ clients | length }} 个</div></div></div>
+</div>
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><h3>📡 设备速览</h3><a class="btn btn-ghost btn-sm" href="/ui/devices">前往设备列表 →</a></div>
+    <div class="card-body" style="padding:6px 20px 14px">
+      {% for d in devices %}
+      <div class="mini-row">
+        <span>{{ {'unraid':'💾','mikrotik':'🌐','openwrt':'🌐'}.get(d.template, '🐧') }}
+          <b>{{ d.display }}</b> <span class="dev-meta">· {{ d.template }}</span></span>
+        <span class="mini-right">
+          {% if not d.enabled %}<span class="badge b-gray"><span class="dot"></span>停用</span>
+          {% elif d.probe == 'online' %}<span class="badge b-green"><span class="dot"></span>在线</span>
+          {% else %}<span class="badge b-red"><span class="dot"></span>离线</span>{% endif %}
+          {% if d.totp_required %}<span class="badge b-blue" title="验证码已开启">🔐</span>{% endif %}
+          {% if d.time_minutes %}<span class="badge b-blue">{{ d.time_minutes }}m</span>{% endif %}
+          {% if d.cmd_mode == 'whitelist' %}<span class="badge b-blue">白名单 {{ d.ops | selectattr('enabled') | list | length }} 条</span>
+          {% elif d.cmd_mode == 'blacklist' %}<span class="badge b-orange">黑名单 {{ d.blacklist | length }} 条</span>
+          {% else %}<span class="badge b-red">不限制</span>{% endif %}
+        </span>
+      </div>
+      {% else %}<div class="empty">还没有设备 — 到设备列表添加</div>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h3>🕐 最近执行</h3><a class="btn btn-ghost btn-sm" href="/ui/logs">全部记录 →</a></div>
+    <div class="card-body" style="padding:6px 20px 14px">
+      {% for l in recent %}
+      <div class="mini-row">
+        <span><b>{{ l.get('op','?') }}</b> <span class="dev-meta">@ {{ l.get('device','?') }} · {{ l.get('client','?') }}</span></span>
+        <span class="mini-right">
+          {% if l.get('rc') == 0 %}<span class="badge b-green">成功</span>{% else %}<span class="badge b-red">失败</span>{% endif %}
+          <span class="dev-meta" style="min-width:56px;text-align:right">{{ l.get('ts','')[-8:] if l.get('ts') else '' }}</span>
+        </span>
+      </div>
+      {% else %}<div class="empty">暂无执行记录</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

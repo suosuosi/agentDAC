@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% block body %}
+<div class="crumb" style="color:#909399;font-size:12px;margin-bottom:14px">设备列表 / 模板维护</div>
+<h1 style="font-size:20px;margin-bottom:4px">📐 设备类型模板维护</h1>
+<p class="lead muted" style="margin-bottom:18px">模板 = 某类设备的<b>连接方式与参考命令</b>（含装钥方式与三道门默认值；v3.1 起参考命令不再自动登记为操作，操作在「命令控制」手工添加）。命令明细全部可见；导入需人工审阅确认；可导出 JSON 分享给朋友。</p>
+{% if msg %}<div class="alert al-success"><span>✅</span><span>{{ msg }}</span></div>{% endif %}
+{% if err %}<div class="alert al-error"><span>⛔</span><span>{{ err }}</span></div>{% endif %}
+<!-- ============ 模板管理 ============ -->
+<div class="card" {% if m == 'tplm' %}style="border-color:#f56c6c"{% endif %}>
+  <div class="card-header"><h3>📐 设备类型模板<span class="card-sub">内置 {{ templates | selectattr('builtin') | list | length }} · 导入 {{ imported_keys | length }} · 可导出分享</span></h3>
+    <form class="inline-form" method="post" action="/ui/templates/import" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input class="fi" style="width:auto;display:inline-block;padding:6px 10px" type="file" name="import_file" required>
+      <button class="btn btn-primary btn-sm" type="submit">📥 导入模板 JSON</button></form></div>
+  <div class="card-body" style="padding-top:8px">
+    {% if err and m == 'tplm' %}<div class="alert al-error">{{ err }}</div>{% endif %}
+    {% if m == 'tplm' and msg %}<div class="alert al-success">{{ msg }}</div>{% endif %}
+    {% for tid, t in templates.items() %}
+    <details {% if m == 'tplm' %}open{% endif %} style="border-bottom:1px solid #eef1f5">
+      <summary style="padding:8px 2px">{{ t.icon }} <b>{{ t.label }}</b>
+        {% if t.builtin %}<span class="badge b-blue">内置</span>{% else %}<span class="badge b-orange">导入</span>{% endif %}
+        <span class="muted">{{ t.preset | length }} 条操作</span></summary>
+      <div style="padding:4px 2px 12px">
+        <div class="muted" style="margin-bottom:8px">{{ t.desc }}</div>
+        <table>
+          <thead><tr><th>操作</th><th>说明</th><th>命令</th><th>风险</th><th>参数规则</th></tr></thead>
+          <tbody>{% for o in t.preset %}<tr>
+            <td><b>{{ o.label }}</b>{% if o.name %}<div class="dev-meta">{{ o.name }}</div>{% endif %}</td>
+            <td>{{ o.desc }}</td><td><code>{{ o.template }}</code></td>
+            <td>{% if o.risk == 'write' %}<span class="badge b-orange">动手</span>{% else %}<span class="badge b-blue">只读</span>{% endif %}</td>
+            <td class="dev-meta">{% for k, v in (o.params or {}).items() %}{{ k }}: {{ v }}{% endfor %}</td></tr>{% endfor %}</tbody></table>
+        <div class="row" style="margin-top:10px">
+          <a class="btn btn-ghost btn-sm" href="/ui/templates/export?id={{ tid }}">📤 导出 JSON</a>
+          {% if not t.builtin %}<form class="inline-form" method="post" action="/ui/templates/del">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ tid }}">
+            <button class="btn btn-danger-o btn-sm">删除</button></form>{% endif %}</div></div></details>
+    {% endfor %}
+    <p class="muted" style="font-size:12px;margin-top:8px">导入的模板必须经过人工审阅（命令清单全可见）才生效；触及门房自身的模板会被直接拒绝。</p></div></div>
+
+
+<p style="margin-top:16px"><a class="btn btn-ghost" href="/ui/devices">← 返回设备列表</a></p>
+{% endblock %}

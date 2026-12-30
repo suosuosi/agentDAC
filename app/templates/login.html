@@ -1,0 +1,9 @@
+{% extends "auth_base.html" %}{% block body %}
+{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+{% if locked %}<div class="alert alert-error">已锁定 {{ retry_after }} 秒</div>{% endif %}
+<form method="post" action="/ui/login">
+<div class="form-group"><label>管理密码</label><input class="form-input" type="password" name="password" autofocus></div>
+{% if totp_required and totp_enrolled %}<div class="form-group"><label>手机验证码（6 位）</label><input class="form-input" name="totp" inputmode="numeric"></div>{% endif %}
+<button class="btn">登录</button></form>
+<p class="muted" style="margin-top:14px">{% if totp_required and not totp_enrolled %}手机验证码尚未完成绑定，登录暂不需要验证码。{% endif %}</p>
+{% endblock %}

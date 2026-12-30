@@ -1,0 +1,539 @@
+{% extends "base.html" %}{% block body %}
+<div class="page-title">设备列表</div>
+<div class="page-desc">添加设备、公钥安装、安全三道门、命令控制、连接测试 —— 全部在此完成</div>
+
+{% if msg %}<div class="alert al-success"><span>✅</span><span>{{ msg }}</span></div>{% endif %}
+{% if err %}<div class="alert al-danger"><span>⛔</span><span>{{ err }}</span></div>{% endif %}
+<!-- ============ 设备表格 ============ -->
+<div class="card">
+    <div class="card-header">
+    <h3>🖥️ 我的设备 <span class="card-sub">共 {{ devices | length }} 台</span></h3>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-ghost" type="button" onclick="openSheet()">📖 SSH 速查</button>
+      <form method="get" action="/ui/devices"><button class="btn btn-primary" type="button" onclick="openAdd()">＋ 添加新设备</button></form>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>设备</th><th>地址</th><th>状态</th><th>验证码</th><th>有效期</th><th>命令</th><th>钥匙</th><th>启用</th><th style="width:210px">操作</th></tr></thead>
+      <tbody>
+      {% for d in devices %}
+      <tr>
+        <td><div class="dev-cell"><div class="dev-icon">{{ {'unraid':'💾','mikrotik':'🌐','openwrt':'🌐'}.get(d.template, '🐧') }}</div>
+          <div><div class="dev-name">{{ d.display }}</div><div class="dev-meta">{{ d.name }} · {{ d.template }}</div></div></div></td>
+        <td><div class="addr">{{ d.host }}:{{ d.port }}</div><div class="dev-meta">SSH 用户：{{ d.user }}</div></td>
+        <td>{% if not d.enabled %}<span class="badge b-gray"><span class="dot"></span>已停用</span>
+          {% elif d.probe == 'online' %}<span class="badge b-green"><span class="dot"></span>在线</span>
+          {% else %}<span class="badge b-red"><span class="dot"></span>离线</span>{% endif %}</td>
+        <td>{% if d.totp_required %}{% if totp_bound %}<span class="badge b-green" style="cursor:pointer" title="点击调整" onclick="openSec('{{ d.name }}')"><span class="dot"></span>已开启</span>{% else %}<span class="badge b-orange" style="cursor:pointer" title="点击完成绑定" onclick="openSec('{{ d.name }}')"><span class="dot"></span>待绑定（点击完成）</span>{% endif %}
+          {% else %}<span class="badge b-gray" style="cursor:pointer" title="点击开启" onclick="openSec('{{ d.name }}')"><span class="dot"></span>未开启</span>{% endif %}</td>
+        <td><span id="win-{{ d.name }}"><span class="badge b-blue" style="cursor:pointer" title="点击续期（人工授权开窗）" onclick="openRenew('{{ d.name }}')">{% if d.time_minutes %}{{ d.time_minutes }} 分钟{% else %}不限{% endif %}</span></span>
+          <button class="btn btn-ghost btn-sm" style="padding:1px 7px" title="⏱ 快速续期/开窗" onclick="openRenew('{{ d.name }}')">⏱</button></td>
+        <td><span class="badge {{ 'b-blue' if d.cmd_mode == 'whitelist' else 'b-orange' if d.cmd_mode == 'blacklist' else 'b-red' }}" style="cursor:pointer" title="点击调整" onclick="openCmd('{{ d.name }}')">{% if d.cmd_mode == 'whitelist' %}白名单 {{ d.ops | selectattr('enabled') | list | length }} 条{% elif d.cmd_mode == 'blacklist' %}黑名单 {{ d.blacklist | length }} 条{% else %}不限制{% endif %}</span></td>
+        <td>{% if not d.pub %}<span class="badge b-orange"><span class="dot"></span>未安装</span>
+          {% elif not d.last_test %}<span class="badge b-blue">已装·未测试</span>
+          {% else %}<span class="badge b-green" title="测试通过 {{ d.last_test }}">✓ {{ d.last_test }}</span>{% endif %}</td>
+        <td><form class="inline-form" method="post" action="/ui/devices/toggle">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ d.name }}">
+          <label class="switch"><input type="checkbox" {{ 'checked' if d.enabled }} onchange="this.form.submit()"><span class="sl"></span></label></form></td>
+        <td><div class="op-btns">
+          {% if not d.pub %}<button class="btn btn-primary btn-sm" onclick="openInstall('{{ d.name }}')">🔑 安装公钥</button>
+          {% else %}<form class="inline-form" method="post" action="/ui/devices/test">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ d.name }}">
+            <button class="btn btn-ghost btn-sm" type="submit">🔌 测试</button></form>{% endif %}
+          <button class="btn btn-ghost btn-sm" onclick="openEdit('{{ d.name }}')">✏️</button>
+          <button class="btn btn-danger-o btn-sm" onclick="openDel('{{ d.name }}')">🗑️</button>
+        </div></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9"><div class="empty">还没有设备 — 点右上角「＋ 添加新设备」开始</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ============ 弹窗：添加设备 ============ -->
+<dialog id="dlg-add">
+  <div class="d-head"><h3>＋ 添加新设备</h3><button class="d-x" onclick="dlgAdd.close()">✕</button></div>
+  <div style="padding:10px 20px 0"><a class="btn btn-ghost btn-sm" href="/ui/templates">📐 设备类型模板维护（查看/导入/导出/删除）</a>
+    <div class="dev-meta" style="margin-top:6px">模板 = 连接方式与安装指引（含参考命令，不再自动登记操作）；操作在「命令控制」中按需手工添加。导入需人工审阅确认。</div></div>
+  <form method="post" action="/ui/devices/add">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="d-body">
+      <div class="alert al-info"><span>💡</span><span>先选设备类型：给出连接方式与公钥安装指引；操作命令装完后在「命令控制」里按需手工添加（模板不预置）。</span></div>
+      <div class="form-group"><label>设备类型</label>
+        <select class="fi" name="template" id="add-type" onchange="tplPreview()">
+        {% for tid, t in templates.items() %}<option value="{{ tid }}">{{ t.icon }} {{ t.label }}{% if t.builtin %}{% else %}（导入）{% endif %}</option>{% endfor %}</select>
+        <div class="hint" id="add-desc"></div><div class="chips" id="add-ops"></div></div>
+      <div class="form-row">
+        <div class="form-group" style="flex:1.4"><label>显示名称</label><input class="fi" name="display" placeholder="例如：客厅软路由"></div>
+        <div class="form-group"><label>SSH 用户</label><input class="fi" name="user" placeholder="默认 root"></div></div>
+      <div class="form-row">
+        <div class="form-group" style="flex:1.8"><label>地址（IP 或域名）</label><input class="fi" name="host" placeholder="192.168.1.2" required></div>
+        <div class="form-group"><label>端口</label><input class="fi" name="port" value="22"></div></div>
+      <div class="alert al-warn" style="margin-bottom:0"><span>🔑</span><span>添加后进入公钥安装引导：推荐「一键自动安装」（输入一次性密码，网关自动完成+验证），也可手动把公钥贴到设备上。</span></div>
+    </div>
+    <div class="d-foot"><button class="btn btn-ghost" type="button" onclick="dlgAdd.close()">取消</button>
+      <button class="btn btn-primary" type="submit">添加设备</button></div>
+  </form>
+</dialog>
+
+<!-- ============ 弹窗：安全设置（三道门） ============ -->
+<dialog id="dlg-renew" class="sm">
+  <div class="d-head"><h3>⏱ 续期 · <span id="rn-name" style="color:var(--primary)"></span></h3><button class="d-x" onclick="dlgRenew.close()">✕</button></div>
+  <form method="post" action="/ui/devices/renew">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="name" id="rn-dev">
+    <div class="d-body">
+      <div class="alert al-info" style="margin-bottom:12px"><span>⏱</span><span>为 agent 手动开一个操作窗口，到期自动关闭。验证码开启的设备仍需 agent 持窗内操作。</span></div>
+      <div class="form-group"><label>给哪个 agent 续</label>
+        <select class="fi" name="client" id="rn-client">
+        {% for c in clients %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></div>
+      <div class="form-group"><label>窗口类型</label>
+        <select class="fi" name="stype" id="rn-type"><option value="read">只读</option><option value="write">可修改</option></select></div>
+      <div class="muted">窗口时长 = 设备安全设置中的有效期。到期自动关闭。</div></div>
+    <div class="d-foot"><button class="btn btn-ghost" type="button" onclick="dlgRenew.close()">取消</button>
+      <button class="btn btn-primary" type="submit">⏱ 开窗/续期</button></div></form>
+</dialog>
+
+<dialog id="dlg-cheatsheet" class="lg">
+  <div class="d-head"><h3>📖 SSH 常用命令速查</h3><button class="d-x" onclick="dlgSheet.close()">✕</button></div>
+  <div class="d-body">
+    <table><thead><tr><th>用途</th><th>命令</th><th>说明</th></tr></thead><tbody>
+    {% for r in [('系统信息','uname -a','内核与架构'),('运行时间','uptime','开机时长与负载'),('磁盘空间','df -h','各挂载点剩余空间'),('内存','free -h','内存与交换分区'),('进程Top','ps aux --sort=-%mem | head -20','按内存排序前20进程'),('网络连接','ss -tlnp','监听端口与进程'),('端口测试','curl -v telnet://host:port','连通性粗测'),('查找文件','find /path -name "关键词"','按名搜索'),('文件大小','du -sh /path/*','目录占用排序'),('最近改动','ls -lt | head','按时间排序'),('日志尾部','tail -n 50 文件','看最后50行'),('实时日志','tail -f 文件','跟踪追加'),('服务状态','systemctl status 服务名','systemd 服务'),('服务启停','systemctl start/stop/restart 服务名','systemd 操作'),('Docker列表','docker ps -a','全部容器含已停止'),('Docker日志','docker logs --tail 50 容器','容器输出'),('Docker进入','docker exec -it 容器 sh','进入容器终端'),('压缩打包','tar czf 包.tar.gz 目录','打包目录'),('解压','tar xzf 包.tar.gz','解包'),('定时任务','crontab -l','列出计划任务')] %}
+    <tr><td>{{ r[0] }}</td><td><code>{{ r[1] }}</code></td><td class="dev-meta">{{ r[2] }}</td></tr>{% endfor %}</tbody></table>
+    <div class="muted" style="margin-top:10px">写黑名单建议至少拦截：rm -rf、mkfs、dd if=、shutdown、reboot、| sh、| bash、:(){ :|:& };:</div>
+  </div>
+  <div class="d-foot"><button class="btn btn-ghost" type="button" onclick="dlgSheet.close()">关闭</button></div>
+</dialog>
+<script>
+const dlgRenew=document.getElementById('dlg-renew'), dlgSheet=document.getElementById('dlg-cheatsheet');
+function openRenew(name){
+  const d=DEV_DATA[name]; if(!d)return;
+  document.getElementById('rn-name').textContent=d.display;
+  document.getElementById('rn-dev').value=name;
+  dlgRenew.showModal();
+}
+function openSheet(){dlgSheet.showModal();}
+</script>
+
+<dialog id="dlg-sec">
+  <div class="d-head"><h3>⚙️ 安全设置 · <span id="sec-name" style="color:var(--primary)"></span></h3><button class="d-x" onclick="dlgSec.close()">✕</button></div>
+  <form method="post" action="/ui/devices/security">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="name" id="sec-dev">
+    <input type="hidden" name="totp_required" id="sec-totp-v" value="on">
+    <input type="hidden" name="time_on" id="sec-time-v" value="on">
+    <div class="d-body">
+      <div class="alert al-info"><span>🚪</span><span>三道门各自独立、任意组合。全部关闭 = agent 拿到 token 即可直接操作这台设备（对敏感设备不推荐）。</span></div>
+      <div class="gate" id="g-totp">
+        <div class="gate-head"><div>
+          <div class="gate-title">🔐 验证码（手机一次性 6 位码）<span id="sec-totp-badge" style="margin-left:4px"></span></div>
+          <div class="gate-desc">操作这台设备前需要一次性 6 位码。全局一条种子，手机只绑一次。</div></div>
+          <label class="switch"><input type="checkbox" id="sw-totp" onchange="secRefresh()"><span class="sl"></span></label></div>
+        <div class="gate-body">
+          <div id="sec-bound" style="display:none"><span class="badge b-green"><span class="dot"></span>已绑定</span>
+            <span class="dev-meta">手机端条目「agentDAC」</span></div>
+          <div id="sec-unbound" style="display:none"><span class="badge b-orange"><span class="dot"></span>待绑定</span>
+            <span class="dev-meta">保存设置后将出现扫码绑定引导</span></div>
+        </div>
+      </div>
+      <div class="gate" id="g-time">
+        <div class="gate-head"><div>
+          <div class="gate-title">⏱ 有效期（操作窗口时长）</div>
+          <div class="gate-desc">每次授权的窗口时长，到期自动失效。可单独开启：agent 免审批开会话，窗口到点即关。</div></div>
+          <label class="switch"><input type="checkbox" id="sw-time" onchange="secRefresh()"><span class="sl"></span></label></div>
+        <div class="gate-body"><div class="row">
+          <span style="font-size:13px;color:var(--text-2)">有效期</span>
+          <input class="num-input" name="time_minutes" id="sec-min" value="5" min="1" max="1440" oninput="secRefresh()">
+          <span style="font-size:13px;color:var(--text-2)">分钟</span>
+          <span style="font-size:12px;color:var(--text-3)">默认 5 分钟 · 范围 1–1440 · 选"不限"则窗口不自动关闭</span></div></div>
+      </div>
+      <div class="gate" id="g-cmd">
+        <div class="gate-head"><div>
+          <div class="gate-title">⌨️ 命令（白名单 / 黑名单 / 不限）</div>
+          <div class="gate-desc">控制 agent 能执行什么命令，三态：白名单 / 黑名单 / 不限。</div></div>
+          <button class="btn btn-ghost btn-sm" type="button" onclick="openCmd(cur)">配置 →</button></div>
+        <div class="gate-body"><div class="row" id="sec-cmd-status"></div></div>
+      </div>
+      <div class="combo-preview" id="sec-combo"></div>
+    </div>
+    <div class="d-foot"><button class="btn btn-ghost" type="button" onclick="dlgSec.close()">取消</button>
+      <button class="btn btn-primary" type="submit" id="sec-save">保存设置</button></div>
+  </form>
+  <!-- 首次绑定验证码（独立表单，保存设置后出现） -->
+  <form method="post" action="/ui/totp/confirm" id="sec-bindform" style="display:none">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="dev" id="sec-bind-dev">
+    <div class="d-body" style="border-top:1px solid var(--border)">
+      <div class="alert al-warn"><span>📱</span><span>首次开启：用手机验证码 App 扫下方二维码，输入 App 显示的 6 位码完成绑定。</span></div>
+      <div class="qr-wrap"><div class="qr-box"><img src="/ui/totp/qr" alt="二维码"></div><div class="qr-cap">用验证码 App 扫一扫</div></div>
+      <div class="secret">无法扫码？在 App 中手动输入 /keys/totp.secret 对应密钥（管理页不展示明文，可在容器内查看）</div>
+      <div style="display:flex;gap:10px;margin-top:14px;justify-content:center">
+        <input class="fi" style="width:150px;text-align:center;letter-spacing:4px" name="code" placeholder="6 位码" maxlength="8" required>
+        <button class="btn btn-primary btn-sm" type="submit">✓ 确认绑定</button></div>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ 弹窗：命令控制 ============
+     ⚠️ 结构纪律（README §8 事故 1/2 次根因）：cmd-form 内禁止嵌套任何 <form>——
+     浏览器会把嵌套 form 的 </form> 当成外层表单的闭合点，控件归属错乱、按钮串线。
+     登记操作区（含添加/启停/删除/清除预置表单）必须与 cmd-form 保持平级。 -->
+<dialog id="dlg-cmd" class="lg">
+  <div class="d-head"><h3>⌨️ 命令控制 · <span id="cmd-name" style="color:var(--primary)"></span></h3><button class="d-x" onclick="dlgCmd.close()">✕</button></div>
+  <div class="d-body">
+    <div class="mode-cards" id="cmd-modes">
+      <div class="mode-card" data-mode="off" onclick="pickMode('off')"><div class="mc-title">🚫 不限制</div><div class="mc-desc">agent 可执行任意命令。<b style="color:var(--red)">高危</b>，仅临时调试用。</div></div>
+      <div class="mode-card" data-mode="blacklist" onclick="pickMode('blacklist')"><div class="mc-title">⛔ 黑名单</div><div class="mc-desc">允许自由命令，命中黑名单规则的直接拒绝。</div></div>
+      <div class="mode-card" data-mode="whitelist" onclick="pickMode('whitelist')"><div class="mc-title">✅ 白名单 <span style="font-size:10px;background:var(--primary-tint);color:var(--primary);padding:1px 7px;border-radius:8px">推荐</span></div><div class="mc-desc">只允许下方登记的操作，最严格。</div></div>
+    </div>
+    <form id="cmd-form" method="post" action="/ui/devices/cmd">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="name" id="cmd-dev">
+      <input type="hidden" name="mode" id="cmd-mode-v" value="whitelist">
+      <div id="panel-blacklist" style="display:none">
+        <div class="form-group"><label>黑名单规则（每行一条，命中即拒绝）</label>
+          <textarea class="fi" name="blacklist_text" id="cmd-blacklist"></textarea>
+          <div class="hint">整条命令按子串匹配；建议至少拦截：rm -rf、mkfs、dd if=、shutdown、reboot、| sh、| bash。</div></div>
+      </div>
+      <div id="panel-whitelist" style="display:none">
+        <div class="alert al-info" style="margin-bottom:0"><span>✅</span><span>白名单 = agent 只能执行下面登记的操作，参数受正则约束。</span></div>
+      </div>
+    </form>
+    <!-- 登记操作区：黑名单/白名单模式共用，与 cmd-form 平级（独立表单） -->
+    <div id="panel-ops" style="display:none">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin:12px 0 10px">
+        <div style="font-size:13px;font-weight:700">📋 已登记操作</div>
+        <form class="inline-form" method="post" action="/ui/ops/clear_builtin">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="device" id="cmd-clear-dev">
+          <button class="btn btn-ghost btn-sm" type="submit" title="删除该设备的全部模板预置操作（历史存量清理，自定义操作保留）">🗑 清除预置操作</button>
+        </form>
+      </div>
+      <div id="cmd-ops"></div>
+      <div style="border-top:1px dashed #dde4ee;padding-top:14px;margin-top:8px">
+        <div style="font-size:13px;font-weight:700;margin-bottom:10px">➕ 添加自定义操作</div>
+        <form method="post" action="/ui/ops/add">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="device" id="cmd-add-dev">
+          <div class="form-row">
+            <div class="form-group" style="flex:1"><input class="fi" name="label" placeholder="名称，如：清理缓存" required></div>
+            <div class="form-group" style="flex:2"><input class="fi" name="template" placeholder="命令模板，如：rm -rf /var/cache/{path}" required></div></div>
+          <div class="form-row">
+            <div class="form-group"><select class="fi" name="risk"><option value="read">只读</option><option value="write">写入</option></select></div>
+            <div class="form-group" style="flex:2"><input class="fi" name="params_text" placeholder='参数正则（可选）每行一条：名称=正则'></div>
+            <div class="form-group" style="flex:none;align-self:flex-end"><button class="btn btn-primary btn-sm" type="submit" style="margin-bottom:16px">添加</button></div></div>
+        </form>
+        <div class="muted" style="font-size:12px;margin-top:8px">黑名单模式下登记的操作与自由命令并存，同样可用。</div>
+      </div>
+    </div>
+  </div>
+  <div class="d-foot"><button class="btn btn-ghost" type="button" style="margin-right:auto" onclick="openSheet()">📖 SSH 常用命令</button>
+    <button class="btn btn-ghost" type="button" onclick="dlgCmd.close()">取消</button>
+    <button class="btn btn-primary" type="submit" form="cmd-form">保存命令控制</button></div>
+</dialog>
+
+<!-- ============ 弹窗：安装公钥 ============ -->
+<dialog id="dlg-install">
+  <div class="d-head"><h3>🔑 安装设备公钥 · <span id="ins-name" style="color:var(--primary)"></span></h3><button class="d-x" onclick="dlgInstall.close()">✕</button></div>
+  <div class="d-body">
+    <div id="ins-regen" style="display:none">
+      <div class="alert al-warn" style="margin-bottom:10px"><span>⚠️</span><span>本地密钥文件缺失（容器重建过且未打捞到）。点下方重新生成一对新钥匙，然后按提示安装到设备。设备上旧的那行公钥已失效，可顺手删除。</span></div>
+      <form method="post" action="/ui/devices/regen">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="name" id="ins-regen-dev">
+        <button class="btn btn-primary" type="submit">♻ 重新生成钥匙</button></form>
+    </div>
+    <div id="ins-main">
+    <div class="alert al-info" id="ins-alert"><span>🔑</span><span>网关已生成一把公钥，装到设备上后网关才能登录执行操作。二选一：</span></div>
+    <div class="gate on" id="ins-auto" style="margin-bottom:14px">
+      <div class="gate-head"><div><div class="gate-title">⚡ 一键自动安装（推荐）</div>
+        <div class="gate-desc">用一次性密码登录设备 → 写入公钥 → 用新密钥重连验证 → 全程自动。密码只在内存使用一次：不落盘、不写审计、用完即清。</div></div></div>
+      <div class="gate-body" style="display:block;border-top:none;padding-top:12px;margin-top:6px">
+        <form method="post" action="/ui/devices/install">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="name" id="ins-dev">
+          <div class="form-group"><label>一次性 SSH 密码 <span class="card-sub">（建议在设备上临时建个账号，用它的密码）</span></label>
+            <input class="fi" type="password" name="password" placeholder="输入后仅本次安装使用" required></div>
+          <div style="font-size:12px;color:var(--text-3);line-height:1.75;margin-bottom:12px;background:#f6f8fb;border:1px solid var(--border);border-radius:9px;padding:9px 13px">
+            🛡️ <b>密码安全边界</b>：只用一次，绝不存储；全程局域网直连设备。AI agent 不参与此步骤。</div>
+          <button class="btn btn-primary" type="submit">⚡ 一键安装并验证</button>
+        </form>
+      </div>
+    </div>
+    <div class="gate">
+      <div class="gate-head"><div><div class="gate-title">🖐️ 手动安装</div>
+        <div class="gate-desc">你自己登录设备把公钥贴上去。密码不经任何第三方，最稳妥。</div></div>
+        <button class="btn btn-ghost btn-sm" type="button" onclick="copyText(document.getElementById('ins-pub').textContent)">📋 复制公钥</button>
+        <a class="btn btn-ghost btn-sm" id="ins-pub-dl" href="#">⬇️ 下载公钥文件(.pub)</a></div>
+      <div class="gate-body" style="display:block;border-top:none;padding-top:12px;margin-top:6px">
+        <div class="secret" id="ins-pub" style="text-align:left;letter-spacing:0"></div>
+        <div style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.8" id="ins-hint"></div>
+        <div style="font-size:12px;color:var(--text-3);margin-top:8px;line-height:1.75">💡 直接用你现有的 root 账号即可，无需另建账号；公钥自带 <code style="background:#eef1f6;padding:1px 6px;border-radius:4px">agentdac-</code> 注释便于识别与卸载。装完点「🔌 测试」验证。MikroTik：点「下载公钥文件」拿到 .pub → WinBox 左侧 <b>Files</b> 面板拖入该文件 → System→Users→选用户→SSH Keys→Import。建议专用 broker 用户。</div>
+        <div style="margin-top:10px"><form class="inline-form" method="post" action="/ui/devices/test">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" id="ins-test-dev">
+          <button class="btn btn-ghost btn-sm" type="submit">🔌 测试连接</button></form></div>
+      </div>
+    </div>
+  </div>
+    </div>
+  <div class="d-foot"><button class="btn btn-ghost" type="button" onclick="dlgInstall.close()">关闭</button></div>
+</dialog>
+
+<!-- ============ 弹窗：编辑设备 ============ -->
+<dialog id="dlg-edit">
+  <div class="d-head"><h3>✏️ 编辑设备 · <span id="edit-name-h" style="color:var(--primary)"></span></h3><button class="d-x" onclick="dlgEdit.close()">✕</button></div>
+  <form method="post" action="/ui/devices/edit">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="name" id="edit-dev">
+    <div class="d-body">
+      <div class="form-row">
+        <div class="form-group" style="flex:1.4"><label>显示名称</label><input class="fi" name="display" id="edit-display"></div>
+        <div class="form-group"><label>SSH 用户</label><input class="fi" name="user" id="edit-user"></div></div>
+      <div class="form-row">
+        <div class="form-group" style="flex:1.8"><label>地址</label><input class="fi" name="host" id="edit-host" required></div>
+        <div class="form-group"><label>端口</label><input class="fi" name="port" id="edit-port"></div></div>
+      <div class="hint" style="font-size:12px;color:var(--text-3)">设备类型与内部标识创建后不可更改；如需更换类型请删除后重新添加。</div>
+    </div>
+    <div class="d-foot"><button class="btn btn-ghost" type="button" onclick="dlgEdit.close()">取消</button>
+      <button class="btn btn-primary" type="submit">保存</button></div>
+  </form>
+</dialog>
+
+<!-- ============ 弹窗：删除设备 ============ -->
+<dialog id="dlg-del" class="sm">
+  <div class="d-head"><h3>🗑️ 删除设备</h3><button class="d-x" onclick="dlgDel.close()">✕</button></div>
+  <form method="post" action="/ui/devices/del">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="name" id="del-dev">
+    <div class="d-body"><div class="alert al-danger"><span>⚠️</span><span>确定要删除 <b id="del-name"></b> 吗？<br>该设备的全部操作配置一并删除，<b>不可撤销</b>；进行中的会话立即失效。</span></div></div>
+    <div class="d-foot"><button class="btn btn-ghost" type="button" onclick="dlgDel.close()">取消</button>
+      <button class="btn btn-danger" type="submit">确认删除</button></div>
+  </form>
+</dialog>
+
+
+
+<script>
+/* ---------- 数据 ---------- */
+const CSRF = "{{ csrf }}";
+const TOTP_BOUND = {{ 'true' if totp_bound else 'false' }};
+const DEV_TPL = {{ {
+  'linux': {'icon':'🐧','label':'Linux 主机 · 通用 SSH','desc':'最通用：任何能 SSH 的 Linux。','ops':['系统信息','磁盘空间','内存占用','服务状态','重启服务']},
+  'mikrotik': {'icon':'🌐','label':'路由器 · MikroTik','desc':'参考命令：概况/接口/IP/在线名单/WireGuard/日志/接口开关（不自动登记）。','ops':['路由器概况','接口状态','IP 列表','在线名单','VPN 隧道','系统日志','接口开关']},
+  'openwrt': {'icon':'🌐','label':'路由器 · OpenWrt 系','desc':'参考命令：系统信息/配置查看/WireGuard/日志/磁盘/网络开关（不自动登记）。','ops':['系统信息','配置查看','VPN 隧道','日志','磁盘空间','网络开关']},
+  'unraid': {'icon':'💾','label':'NAS / 服务器 · Unraid 系','desc':'参考命令：容器列表/详情/日志/磁盘/重启容器（不自动登记）。','ops':['容器列表','容器详情','容器日志','磁盘空间','重启容器']},
+  'custom': {'icon':'🧩','label':'自定义 · 从零开始','desc':'从零开始，装完钥匙后按需手工添加操作。','ops':[]}
+} | tojson }};
+const HINTS = {{ {
+  'linux':'登录设备后执行：echo \'公钥\' >> ~/.ssh/authorized_keys',
+  'mikrotik':'用 WinBox 登录 → System → Users → 选中用户 → SSH Keys → Import 公钥文件',
+  'openwrt':'打开 LuCI → 系统 → TTYD 终端，执行：echo \'公钥\' >> /etc/dropbear/authorized_keys',
+  'unraid':'打开 Web 终端，执行：echo \'公钥\' >> /boot/config/ssh/root/authorized_keys',
+  'custom':'把公钥追加到设备的 SSH 授权文件（~/.ssh/authorized_keys 或等价物）'
+} | tojson }};
+const DEV_DATA = {{ dev_data | tojson }};
+const MODE_LABEL = {off:'不限制', blacklist:'黑名单模式', whitelist:'白名单模式'};
+
+const dlgAdd=document.getElementById('dlg-add'), dlgSec=document.getElementById('dlg-sec'),
+      dlgCmd=document.getElementById('dlg-cmd'), dlgInstall=document.getElementById('dlg-install'),
+      dlgEdit=document.getElementById('dlg-edit'), dlgDel=document.getElementById('dlg-del');
+
+let cur = null;
+
+function copyText(t){navigator.clipboard.writeText(t).catch(()=>{});}
+function iconOf(t){return (DEV_TPL[t]||DEV_TPL['custom']).icon}
+
+/* ---------- 添加设备 ---------- */
+function openAdd(){
+  tplPreview(); dlgAdd.showModal();
+}
+function tplPreview(){
+  const t=DEV_TPL[document.getElementById('add-type').value];
+  if(!t){return}
+  document.getElementById('add-desc').innerHTML=`<b>${t.icon} ${t.label}</b> — ${t.desc}`;
+  document.getElementById('add-ops').innerHTML=t.ops.length
+    ?'参考命令：'+t.ops.map(o=>`<span class="chip">${o}</span>`).join('')
+    :'<span class="chip gray">无参考命令，装完自己加</span>';
+}
+
+/* ---------- 安全设置（三道门） ---------- */
+function openSec(name){
+  cur=name; const d=DEV_DATA[name]; if(!d)return;
+  document.getElementById('sec-name').textContent=d.display;
+  document.getElementById('sec-dev').value=name;
+  document.getElementById('sw-totp').checked=d.totp;
+  document.getElementById('sw-time').checked=d.time_on;
+  document.getElementById('sec-min').value=d.time_min;
+  const bind = !TOTP_BOUND;   // 全局验证码未确认绑定 → 弹窗内直接显示扫码绑定区
+  document.getElementById('sec-bindform').style.display = bind ? '' : 'none';
+  document.getElementById('sec-bind-dev').value=name;
+  secRefresh(); dlgSec.showModal();
+}
+function secRefresh(){
+  const d=DEV_DATA[cur]; if(!d)return;
+  const t=document.getElementById('sw-totp').checked, tm=document.getElementById('sw-time').checked;
+  const mins=Math.max(1,Math.min(1440,parseInt(document.getElementById('sec-min').value)||5));
+  document.getElementById('sec-totp-v').value=t?'on':'off';
+  document.getElementById('sec-time-v').value=tm?'on':'off';
+  document.getElementById('g-totp').classList.toggle('on',t);
+  document.getElementById('g-time').classList.toggle('on',tm);
+  document.getElementById('g-cmd').classList.toggle('on',d.cmd_mode!=='off');
+  document.getElementById('sec-totp-badge').innerHTML=t
+    ?(TOTP_BOUND?'<span class="badge b-green"><span class="dot"></span>已绑定</span>':'<span class="badge b-orange"><span class="dot"></span>待绑定</span>')
+    :'<span class="badge b-gray"><span class="dot"></span>关闭</span>';
+  document.getElementById('sec-bound').style.display=(t&&TOTP_BOUND)?'':'none';
+  document.getElementById('sec-unbound').style.display=(t&&!TOTP_BOUND)?'':'none';
+  document.getElementById('sec-cmd-status').innerHTML=
+    d.cmd_mode==='off'?'<span class="badge b-red"><span class="dot"></span>不限制：agent 可执行任意命令</span>'
+    :d.cmd_mode==='blacklist'?`<span class="badge b-orange"><span class="dot"></span>黑名单模式：${d.blacklist.length} 条规则</span>`
+    :`<span class="badge b-blue"><span class="dot"></span>白名单模式：${d.ops.filter(o=>o.enabled&&!o.raw).length} 条启用</span>`;
+  const rows=[];
+  rows.push(t?'🔐 人审：<b class="good">开</b> — 操作前需输入手机验证码':'🔐 人审：<b class="bad">关</b> — agent 免人工确认');
+  rows.push(tm?`⏱ 时间：<b class="good">开</b> — 操作窗口 <b>${mins} 分钟</b>，到期自动失效`:'⏱ 时间：<b class="bad">关</b> — 窗口不设时限');
+  rows.push(d.cmd_mode==='off'?'⌨️ 命令：<b class="bad">不限制</b>（任意命令）':d.cmd_mode==='blacklist'?'⌨️ 命令：<b class="good">黑名单</b>拦截危险命令':'⌨️ 命令：<b class="good">白名单</b>仅登记操作');
+  let warn='';
+  if(!t&&!tm&&d.cmd_mode==='off')warn='<div class="alert al-danger" style="margin-top:10px;margin-bottom:0"><span>⚠️</span><span><b>三道门全部关闭</b>：agent 拿到 token 即可直接在这台设备上执行任意命令，请确认。</span></div>';
+  else if(!t)warn='<div class="alert al-warn" style="margin-top:10px;margin-bottom:0"><span>💡</span><span>已关闭人审：agent 可免审批操作该设备'+((d.cmd_mode!=='off'||tm)?'（仍受'+[d.cmd_mode!=='off'?'命令':'',tm?'时间':''].filter(Boolean).join('、')+'约束）。':'（且命令、时间均无约束，完全开放）。')+'</span></div>';
+  document.getElementById('sec-combo').innerHTML=rows.join('<br>')+warn;
+}
+
+/* ---------- 命令控制 ---------- */
+function openCmd(name){
+  cur=name; const d=DEV_DATA[name]; if(!d)return;
+  document.getElementById('cmd-name').textContent=d.display;
+  document.getElementById('cmd-dev').value=name;
+  document.getElementById('cmd-add-dev').value=name;
+  document.getElementById('cmd-clear-dev').value=name;
+  document.getElementById('cmd-blacklist').value=d.blacklist.join('\n');
+  pickMode(d.cmd_mode); renderCmdOps(name); dlgCmd.showModal();
+}
+function pickMode(mode){
+  document.querySelectorAll('#cmd-modes .mode-card').forEach(c=>c.classList.toggle('sel',c.dataset.mode===mode));
+  document.getElementById('cmd-mode-v').value=mode;
+  document.getElementById('panel-blacklist').style.display=mode==='blacklist'?'':'none';
+  document.getElementById('panel-whitelist').style.display=mode==='whitelist'?'':'none';
+  document.getElementById('panel-ops').style.display=(mode==='blacklist'||mode==='whitelist')?'':'none';
+}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function renderCmdOps(name){
+  const d=DEV_DATA[name]; const box=document.getElementById('cmd-ops');
+  const list=(d.ops||[]).filter(o=>!o.raw);
+  const txt=list.map(o=>`${o.enabled?'':'〔停用〕'}${o.label} ｜ ${o.template}`+
+    (Object.keys(o.params||{}).length?` ｜ 参数 ${Object.keys(o.params).join(',')}`:'')).join('\n');
+  box.innerHTML=`
+    <textarea class="fi" readonly rows="${Math.min(8,Math.max(3,(txt||'').split('\n').length))}"
+      style="min-height:56px;font-size:11.5px;background:#f8fafc;color:var(--text-2);margin-bottom:10px"
+      title="当前登记规则一览——添加 / 启停 / 删除后自动更新">${esc(txt||'（暂无登记规则）')}</textarea>`
+    +(list.length?list.map(o=>`
+    <div class="op-item">
+      <form class="inline-form" method="post" action="/ui/ops/toggle">
+        <input type="hidden" name="csrf" value="${CSRF}"><input type="hidden" name="name" value="${o.name}">
+        <label class="switch"><input type="checkbox" ${o.enabled?'checked':''} onchange="this.form.submit()"><span class="sl"></span></label>
+      </form>
+      <span class="op-name">${esc(o.label)} <span class="rk ${o.risk==='write'?'rk-write':'rk-read'}">${o.risk==='write'?'写':'读'}</span></span>
+      <span class="op-cmd" title="${esc(o.template)}">${esc(o.template)}</span>
+      <form class="inline-form" method="post" action="/ui/ops/del">
+        <input type="hidden" name="csrf" value="${CSRF}"><input type="hidden" name="name" value="${o.name}">
+        <button class="btn btn-danger-o btn-sm" type="submit" title="删除">✕</button>
+      </form>
+    </div>`).join('')
+   :'<div class="empty">还没有登记操作 —— 可在下方添加自定义操作</div>');
+}
+
+/* ---------- 安装公钥 ---------- */
+function openInstall(name){
+  cur=name; const d=DEV_DATA[name]; if(!d)return;
+  const manualOnly=(d.family==='mikrotik');
+  document.getElementById('ins-auto').style.display=manualOnly?'none':'';
+  document.getElementById('ins-alert').innerHTML=manualOnly
+    ?'⚠ 该设备类型（RouterOS）不支持密码自动安装——请使用下方手动方式导入公钥文件。'
+    :'🔑 网关已生成一把公钥，装到设备上后网关才能登录执行操作。二选一：';
+  document.getElementById('ins-name').textContent=d.display;
+  document.getElementById('ins-dev').value=name;
+  document.getElementById('ins-test-dev').value=name;
+  document.getElementById('ins-pub').textContent=d.pub||'';
+  document.getElementById('ins-pub-dl').href='/ui/pub/download?name='+encodeURIComponent(name);
+  const nogen=!d.pub;
+  document.getElementById('ins-main').style.display=nogen?'none':'';
+  document.getElementById('ins-regen').style.display=nogen?'':'none';
+  document.getElementById('ins-regen-dev').value=name;
+  document.getElementById('ins-hint').textContent='📋 '+(HINTS[d.template]||HINTS['custom']);
+  dlgInstall.showModal();
+}
+
+/* ---------- 编辑 / 删除 ---------- */
+function openEdit(name){
+  const d=DEV_DATA[name]; if(!d)return;
+  document.getElementById('edit-name-h').textContent=d.display;
+  document.getElementById('edit-dev').value=name;
+  document.getElementById('edit-display').value=d.display;
+  document.getElementById('edit-user').value=d.user;
+  document.getElementById('edit-host').value=d.host;
+  document.getElementById('edit-port').value=d.port;
+  dlgEdit.showModal();
+}
+function openDel(name){
+  const d=DEV_DATA[name]; if(!d)return;
+  document.getElementById('del-name').textContent=`${d.display}（${name}）`;
+  document.getElementById('del-dev').value=name;
+  dlgDel.showModal();
+}
+
+/* ---------- 有效期窗口倒计时（激活=该设备有活跃窗口） ---------- */
+const WIN_CELL_INIT = {};
+let WINS = {{ sessions | tojson }};
+let winBase = Date.now()/1000;
+function fmtRemain(sec){
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60), s = sec%60;
+  const mm = String(m).padStart(2,'0'), ss = String(s).padStart(2,'0');
+  return h>0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+function renderWins(){
+  const byDev = {};
+  WINS.forEach(w=>{ (byDev[w.device]=byDev[w.device]||[]).push(w); });
+  for(const name in WIN_CELL_INIT){
+    const el = document.getElementById('win-'+name);
+    if(!el) continue;
+    const list = (byDev[name]||[]).filter(w=>w.expires==null || w.expires>winBase);
+    if(!list.length){ el.innerHTML = WIN_CELL_INIT[name]; continue; }
+    const tip = list.map(w=>`${w.client}·${w.type}${w.expires!=null?'·剩 '+fmtRemain(w.expires-winBase):'·不限时'}`).join('，');
+    const withExp = list.filter(w=>w.expires!=null);
+    el.innerHTML = withExp.length
+      ? `<span class="badge b-green" title="${tip}"><span class="dot"></span>⏱ 剩余 ${fmtRemain(Math.min(...withExp.map(w=>w.expires))-winBase)}</span>`
+      : `<span class="badge b-green" title="${tip}"><span class="dot"></span>窗口开启中·不限时</span>`;
+  }
+}
+async function pollWins(){
+  try{
+    const r = await fetch('/ui/devices/sessions');
+    if(!r.ok) return;
+    const j = await r.json();
+    WINS = j.sessions||[];
+    winBase = j.now || winBase;
+    renderWins();
+  }catch(e){/* 瞬时失败忽略，下一轮再取 */}
+}
+(function initWins(){
+  document.querySelectorAll('[id^="win-"]').forEach(el=>{WIN_CELL_INIT[el.id.slice(4)] = el.innerHTML;});
+  renderWins();
+  pollWins();   // 立即对时一次：expires 是服务器时间戳，避免浏览器时钟偏差导致开头几秒倒计时不准
+  setInterval(()=>{ winBase += 1; renderWins(); }, 1000);
+  setInterval(pollWins, 5000);
+})();
+
+/* ---------- 助手 ---------- */
+/* ---------- 按 URL 参数自动打开弹窗 ---------- */
+(function(){
+  const q=new URLSearchParams(location.search);
+  const m=q.get('m'), dev=q.get('dev');
+  if(m==='add')openAdd();
+  else if(m==='install'&&dev)openInstall(dev);
+  else if(m==='security'&&dev)openSec(dev);
+  else if(m==='cmd'&&dev)openCmd(dev);
+})();
+</script>
+{% endblock %}

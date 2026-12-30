@@ -1,0 +1,112 @@
+{% extends "base.html" %}{% block body %}
+<div class="page-title">操作记录</div>
+<div class="page-desc">AI 助手对设备的每次操作都完整留痕 · 点击行展开详情</div>
+<div class="card">
+  <div class="card-header">
+    <h3>📋 审计日志
+      <span class="card-sub">执行 {{ exec_count }} · 拦截 {{ denied_count }}</span></h3>
+    <form method="get" action="/ui/logs" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="chip" name="cat" value="" style="cursor:pointer;font-family:inherit;{% if not filter_cat %}border-color:var(--primary);color:var(--primary);font-weight:700{% endif %}">全部</button>
+      <button class="chip" name="cat" value="agent" style="cursor:pointer;font-family:inherit;{% if filter_cat == 'agent' %}border-color:var(--primary);color:var(--primary);font-weight:700{% endif %}">🤖 agent 操作</button>
+      <button class="chip" name="cat" value="sys" style="cursor:pointer;font-family:inherit;{% if filter_cat == 'sys' %}border-color:var(--primary);color:var(--primary);font-weight:700{% endif %}">⚙️ 系统事件</button>
+      <select class="fi" name="client" style="width:auto">
+        <option value="">全部助手</option>
+        {% for c in clients %}<option value="{{ c.name }}" {{ 'selected' if filter_client == c.name }}>{{ c.name }}</option>{% endfor %}
+      </select>
+      <select class="fi" name="risk" style="width:auto">
+        <option value="">全部风险</option>
+        <option value="read" {{ 'selected' if filter_risk == 'read' }}>只读</option>
+        <option value="write" {{ 'selected' if filter_risk == 'write' }}>写入</option>
+      </select>
+      <input class="fi" name="kw" value="{{ filter_kw }}" placeholder="🔍 搜索操作 / 助手 / 设备…" style="width:200px">
+      <button class="btn btn-ghost btn-sm" type="submit">筛选</button>
+    </form>
+    <button class="btn btn-ghost btn-sm" type="button" onclick="openPrune()">🧹 清理</button>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>时间</th><th>助手</th><th>设备</th><th>操作</th><th>风险</th><th>结果</th><th>耗时</th><th style="width:36px"></th></tr></thead>
+      <tbody>
+      {% for l in lines %}
+        {% if l.get('event') == 'exec' %}
+        <tr onclick="this.nextElementSibling.classList.toggle('open')" style="cursor:pointer">
+          <td class="addr">{{ l.get('ts','')[:19] }}</td>
+          <td>{{ l.get('client','—') }}</td>
+          <td>{{ l.get('device','—') }}</td>
+          <td><b>{{ l.get('op_label', l.get('op','?')) }}</b></td>
+          <td>{% if l.get('risk') == 'write' %}<span class="rk rk-write">写入</span>{% else %}<span class="rk rk-read">只读</span>{% endif %}</td>
+          <td>{% if l.get('rc') == 0 %}<span class="badge b-green"><span class="dot"></span>成功</span>{% else %}<span class="badge b-red"><span class="dot"></span>失败</span>{% endif %}</td>
+          <td class="addr">{{ l.get('duration_ms','—') }} ms</td>
+          <td style="color:var(--text-3)">▾</td>
+        </tr>
+        <tr class="log-detail"><td colspan="8">
+          <div class="kv">参数：<code>{{ l.get('params', {}) }}</code>
+            · 会话：<code>{{ l.get('session_id', '-')[:16] }}</code></div>
+          <div class="kv" style="margin-top:8px">输出（{{ l.get('output_bytes', 0) }} 字节）：</div>
+        </td></tr>
+        {% elif l.get('event') in ('exec_denied','grant_denied','op_add_rejected') %}
+        <tr onclick="this.nextElementSibling.classList.toggle('open')" style="cursor:pointer">
+          <td class="addr">{{ l.get('ts','')[:19] }}</td>
+          <td>{{ l.get('client','—') }}</td>
+          <td>{{ l.get('device','—') }}</td>
+          <td><b>{{ l.get('op','—') }}</b></td>
+          <td><span class="rk rk-write">拦截</span></td>
+          <td><span class="badge b-red"><span class="dot"></span>拒绝</span></td>
+          <td class="addr">—</td>
+          <td style="color:var(--text-3)">▾</td>
+        </tr>
+        <tr class="log-detail"><td colspan="8">
+          <div class="kv">原因：<code>{{ l.get('reason', l.get('error', '?')) }}</code>
+            {% if l.get('rule') %}· 命中规则：<code>{{ l.get('rule') }}</code>{% endif %}</div>
+        </td></tr>
+        {% elif l.get('event') == 'session_open' %}
+        <tr>
+          <td class="addr">{{ l.get('ts','')[:19] }}</td>
+          <td>{{ l.get('client','—') }}</td>
+          <td>{{ l.get('device','—') }}</td>
+          <td><b>开窗</b>（{{ l.get('type','?') }}）</td>
+          <td><span class="rk rk-read">会话</span></td>
+          <td><span class="badge b-blue"><span class="dot"></span>{{ '要码' if l.get('ttl_min') else '免码' }}</span></td>
+          <td class="addr">{{ l.get('ttl_min') or '∞' }} min</td><td></td>
+        </tr>
+        {% else %}
+        <tr>
+          <td class="addr">{{ l.get('ts','')[:19] }}</td>
+          <td>{{ l.get('client','—') }}</td>
+          <td>{{ l.get('device','—') }}</td>
+          <td><b>{{ l.get('event','?') }}</b></td>
+          <td><span class="rk rk-read">系统</span></td>
+          <td><span class="badge b-gray"><span class="dot"></span>事件</span></td>
+          <td class="addr">—</td><td></td>
+        </tr>
+        {% endif %}
+      {% else %}
+      <tr><td colspan="8"><div class="empty">暂无记录</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div style="padding:13px;text-align:center;font-size:12.5px;color:var(--text-3);border-top:1px solid var(--border)">显示最近 {{ lines | length }} 条</div>
+</div>
+
+<!-- ============ 弹窗：审计清理 ============ -->
+<dialog id="dlg-prune" class="sm">
+  <div class="d-head"><h3>🧹 清理审计日志</h3><button class="d-x" onclick="dlgPrune.close()">✕</button></div>
+  <form method="post" action="/ui/audit/prune">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="d-body">
+      <div class="alert al-warn"><span>⚠️</span><span>删除所选时间之前的<b>全部日志</b>，不可撤销。建议先到「系统维护」分项备份审计日志。</span></div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button class="btn btn-ghost" type="submit" name="keep_days" value="1">🗓 只保留最近 1 天</button>
+        <button class="btn btn-ghost" type="submit" name="keep_days" value="3">🗓 只保留最近 3 天</button>
+        <button class="btn btn-ghost" type="submit" name="keep_days" value="7">🗓 只保留最近 1 周</button>
+      </div>
+    </div>
+    <div class="d-foot"><button class="btn btn-ghost" type="button" onclick="dlgPrune.close()">取消</button></div>
+  </form>
+</dialog>
+<script>
+const dlgPrune=document.getElementById('dlg-prune');
+function openPrune(){dlgPrune.showModal();}
+</script>
+{% endblock %}

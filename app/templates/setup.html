@@ -1,0 +1,8 @@
+{% extends "auth_base.html" %}{% block body %}
+{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+<form method="post" action="/ui/setup">
+<div class="form-group"><label>设置管理密码（至少 8 位）</label><input class="form-input" type="password" name="password" autofocus></div>
+<div class="form-group"><label>再输一遍</label><input class="form-input" type="password" name="confirm"></div>
+<button class="btn">保存并进入设备管理</button></form>
+<p class="muted" style="margin-top:14px">这是<b>你本人</b>进后台用的密码，与 AI 无关，AI 永远拿不到它。</p>
+{% endblock %}

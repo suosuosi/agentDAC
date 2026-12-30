@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+/data/
+
+# 开源筹备区生成物（公开仓库组装产物）
+github/dist/
