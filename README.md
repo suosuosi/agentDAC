@@ -1,5 +1,7 @@
 # agentDAC · 智能体设备门禁
 
+
+[![CI](https://github.com/suosuosi/agentDAC/actions/workflows/ci.yml/badge.svg)](https://github.com/suosuosi/agentDAC/actions/workflows/ci.yml)
 **Give your AI agents gated, human-approved access to your home servers — without ever handing them your credentials.**
 **给家庭 AI 助手加上「服务端强制人审」的设备操作网关：AI 零凭据、每次操作主人手机放行、全量审计。**
 
