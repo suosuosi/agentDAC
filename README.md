@@ -1,10 +1,20 @@
 # agentDAC · 智能体设备门禁
 
-[![CI](https://github.com/suosuosi/agentDAC/actions/workflows/ci.yml/badge.svg)](https://github.com/suosuosi/agentDAC/actions/workflows/ci.yml)
+> 让 AI 替你干活，但开不开门——你说了算。
+>
+> 给 AI 助手加一道"服务端强制人审"的门：它想动你的设备，先找你要手机验证码。
 
-> **让 AI 替你干活，但开不开门——你说了算。**
+![CI](https://github.com/suosuosi/agentDAC/actions/workflows/ci.yml/badge.svg) ![version](https://img.shields.io/badge/version-v3.1.1-2f6bff) ![license](https://img.shields.io/badge/license-Apache--2.0-blue) ![python](https://img.shields.io/badge/Python-3.12+-3776AB) ![docker](https://img.shields.io/badge/Docker-ready-2496ED) ![mcp](https://img.shields.io/badge/MCP-%2Fmcp-8A2BE2) ![author](https://img.shields.io/badge/author-suosuosi-orange)
 
-你让 AI 帮忙管服务器：查状态、改配置、重启服务，确实好用。可一旦把权限直接交给它，它做什么你管不住——手一抖就是大事故。agentDAC 在 AI 和你的设备中间加了一道门：**AI 每次想动手，都得先找你要手机上的 6 位验证码**；你批了，它才能进一个限时窗口，而且只能执行你划定的命令范围。整个过程 AI 拿不到设备的任何密码和私钥——它手里只有一张你签发的通行证，每一步操作都记录在案、随时可查。
+---
+
+## 🚪 它是什么
+
+你让 AI 帮忙管服务器：查状态、改配置、重启服务，确实好用。可一旦把权限直接交给它，它做什么你管不住——手一抖就是大事故。
+
+agentDAC 在 AI 和你的设备中间加了一道门。AI 每次想动手，都得先向你要手机上的 6 位验证码；你批了，它才能进一个限时窗口，且只能执行你划定的命令。全程它拿不到设备的任何密码和私钥——手里只有一张你签发的通行证，每一步都记录在案、随时可查。
+
+**一条链路看明白：**
 
 ```
 你的 AI ── 通行证 + 手机验证码 ──▶ agentDAC 网关 ── 网关自持密钥 ──▶ 你的设备
@@ -12,29 +22,64 @@
                         你（管理后台 / 手机验证码）—— 唯一能开门的人
 ```
 
-## 核心特性
+三道门，每台设备独立设置、任意组合：
 
-- 🔐 **AI 零凭据**：agent 只持有一张 Bearer 通行证；设备 SSH 密钥由网关自持，AI 永远摸不到
-- 📱 **服务端强制人审**：敏感设备的每次开窗都需要主人的手机 6 位码（TOTP），连错 5 次锁 10 分钟
-- 🚪 **三道门独立组合**（每台设备独立设置）：
+| 门 | 开时 | 关时 |
+|------|------|------|
+| 🔐 **验证码** | 开窗要手机码 | 免码开窗 |
+| ⏱ **有效期** | 窗口到期自动关（验证码关了它也生效，防失控刹车） | 不限 |
+| ⌨️ **命令** | 白名单 = 只准跑登记过的操作 / 黑名单 = 自由命令 + 拦截清单 / 不限 | — |
 
-  | 门 | 开时 | 关时 |
-  |---|---|---|
-  | 🔐 验证码 | 开窗需手机码 | 免码开窗 |
-  | ⏱ 有效期 | 窗口 N 分钟到期自动关（防失控刹车，验证码关闭时仍生效） | 不限 |
-  | ⌨️ 命令 | 白名单=仅登记操作 / 黑名单=自由命令+拦截规则 / 不限 | — |
+---
 
-- 🛡️ **自保护清单**：任何触及网关自身（容器名/数据路径/运行时 ID）的命令直接拒绝——AI 不能重建自己的看守
-- 🧯 **fail-safe closed**：会话只在内存，网关重启 = 全部窗口立即失效
-- 📋 **全量人话审计**：每一步留痕；分类筛选（agent 操作 / 系统事件）、一键清理（保留 1/3/7 天）
-- 🔑 **无侵入装钥匙**：一次性密码引导（密码只在内存用一次，不落盘不进审计）或手动贴公钥；TOFU 主机指纹钉扎
-- 📐 **设备模板**：内置 5 类（Linux / MikroTik / OpenWrt / Unraid / 自定义），JSON 导出导入、导入需人工逐条审阅
-- 🧪 **91 项测试**：含「渲染页禁嵌套 form」「弹窗 id↔JS 引用配对」「全生命周期无 500」等结构守卫——事故倒逼出来的回归网
+## ✨ 核心亮点
 
-## 快速开始
+### 1. 🔐 AI 零凭据
+
+设备密码、SSH 私钥、验证码种子，全部锁在网关容器深处，agent 的接口域根本摸不到。
+AI 手里只有一张 Bearer 通行证——你签发、你吊销，范围你划。
+
+### 2. 📱 人审是服务端强制的
+
+不是"提示 AI 先问问主人"这种君子协定，而是网关在门口查票：没有你手机上的 6 位码，
+窗口开不出来，命令一条也进不去。验证码连错 5 次，锁 10 分钟。
+
+### 3. ⏱ 限时窗口，防失控刹车
+
+就算你关了验证码图省事，有效期这扇门还在：免码开窗，到点自动锁门。
+想让它多干一会儿？设备列表里点一下⏱，人工续期。
+
+### 4. 🛡️ AI 动不了网关自己
+
+自保护清单盯着每一条渲染后的命令：触及网关容器、数据路径、运行时 ID 的，直接拒绝。
+AI 不能重建自己的看守——网关的生命周期只能由人来管。
+
+### 5. 📋 全量审计，人话记录
+
+开窗、执行、拦截、续期，每一步留痕。操作记录页分类筛选（agent 操作 / 系统事件）、
+关键词搜索、一键清理（保留 1 / 3 / 7 天）。
+
+### 6. 🔑 装钥匙不用碰命令行
+
+添加设备后引导装公钥：输一次 SSH 密码，网关自动完成安装并回连验证——
+密码只在内存用一次，不落盘、不进审计、用完即清。RouterOS 也给了 WinBox 手动通道。
+
+### 7. 🧰 接入零门槛
+
+标准 HTTP，无 SDK。任意支持 MCP 的 AI 客户端填一行配置即可自动发现工具；
+纯 REST 也行。AI 该干什么、不该干什么，工具说明里写得明明白白。
+
+### 8. 🧪 事故倒逼出来的测试网
+
+91 项测试，不只是跑通功能：渲染后的页面禁止嵌套表单、弹窗必须有入口、
+全生命周期无 500——每一条守卫背后都是一次真实事故。
+
+---
+
+## 🚀 快速开始
 
 ```bash
-git clone https://github.com/<you>/agentdac.git && cd agentdac
+git clone https://github.com/suosuosi/agentDAC.git && cd agentdac
 docker build -t agentdac .
 docker run -d --name agentdac \
   -p 8929:8929 -e TZ=Asia/Shanghai \
@@ -42,20 +87,15 @@ docker run -d --name agentdac \
   agentdac
 ```
 
-数据全部存于容器内层（`/data` 配置审计 · `/keys` 私钥区 · `/pub` 公钥区），升级用
-`deploy-agentdac.sh` 会全量打捞旧容器三区再重建，零丢失。**升级前请先在「系统维护」做分项备份。**
+**初始化五步**（全程网页点选）：
 
-### 初始化（5 分钟）
+1. 打开 `http://<主机>:8929/ui` → 设管理密码
+2. 添加设备 → 选模板 → 一次性密码自动装钥匙
+3. 安全设置弹窗扫码，输 6 位码绑定验证码
+4. 按设备敏感程度调三道门
+5. agent 管理页生成通行证（只显示一次）→ 把交接说明发给你的 AI
 
-1. 打开 `http://<主机>:8929/ui` → 设置管理密码
-2. **添加设备**：选模板 → 填地址 → 用一次性密码一键装钥匙（或手动贴公钥）
-3. **绑定验证码**：安全设置弹窗扫码（任意 TOTP App），输 6 位码确认
-4. **三道门**：每台设备独立设置验证码 / 有效期 / 命令模式
-5. **创建 agent**：agent 管理页 → 生成通行证（只显示一次）→ 把交接说明发给你的 AI
-
-### AI 接入（标准 HTTP，无 SDK）
-
-**MCP（任意支持 Streamable HTTP 的客户端）：**
+**接入示例：**
 
 ```json
 {"mcpServers": {"agentdac": {
@@ -63,34 +103,42 @@ docker run -d --name agentdac \
   "headers": {"Authorization": "Bearer <通行证>"}}}}
 ```
 
-**REST：**
-
 ```bash
 H="Authorization: Bearer <通行证>"
-curl -H "$H" http://<主机>:8929/v1/ops                                   # 看自己被允许的操作
+curl -H "$H" http://<主机>:8929/v1/ops                                   # 看允许的操作
 curl -X POST -H "$H" -H "X-TOTP: 6位码" -H "Content-Type: application/json" \
      -d '{"device":"nas","type":"write"}' http://<主机>:8929/v1/session  # 主人给码 → 开窗
 curl -X POST -H "$H" -H "Content-Type: application/json" \
      -d '{"session_id":"...","op":"nas_df","params":{}}' http://<主机>:8929/v1/exec
 ```
 
-## 安全模型与已知边界
+数据全在容器内层（配置审计 / 私钥 / 公钥三区），升级用 `deploy-agentdac.sh` 自动打捞，零丢失。
 
-- 设备凭据（SSH 私钥、TOTP 种子、管理员密钥）只在容器内层 `/keys`，agent 的 API 域不可达
-- 引导装钥的一次性密码：只在内存使用一次，不落盘、不写审计、用完即清
-- 自保护清单拒绝一切触及网关自身的操作（含容器生命周期）——网关的管理只能由人做
-- 操作窗口只在内存：重启即清，不给 AI 留持久通道
-- **诚实边界**：自托管方案防不了拥有宿主 root 的人；审计日志随容器走（重建前先备份）；网关本身应只绑定内网
+---
 
-## 开发
+## ⚠️ 安全边界（诚实版）
 
-```bash
-pip install -r requirements.txt -r requirements-dev.txt
-pytest        # 91 项：API / MCP / UI / 三道门 / 结构守卫（需 node）...
-```
+- agentDAC 的威胁模型是**管住 AI**，不是对抗宿主：能登 Docker 宿主机的人拥有一切，网关只应绑内网。
+- 审计日志随容器走，重建前先到「系统维护」做分项备份（私钥备份强制口令加密）。
+- 验证码是核心防线，全关三道门 = 直通，只对玩具设备使用。
+- 一次性密码引导：密码只用一次、不落盘；但别把它走不可信的网络路径。
 
-部署脚本（构建→打捞旧容器数据→create→注入→start→健康检查）见 `deploy-agentdac.sh`，按头部变量适配你的环境。
+---
 
-## License
+## 💬 交流
 
-[Apache-2.0](LICENSE) · 安全问题请走 [SECURITY.md](SECURITY.md) 的私下报告渠道，不要开公开 issue。
+如果你也让 AI 碰你的服务器，欢迎提 [Issues](https://github.com/suosuosi/agentDAC/issues) 交流用法与想法。
+
+<!-- 截图占位：以后想放界面截图，把图放进 docs/ 目录，然后取消下面注释
+## 🖼️ 界面预览
+
+| 管理后台 | 三道门设置 |
+|---|---|
+| ![dashboard](docs/screenshots/dashboard.png) | ![gates](docs/screenshots/gates.png) |
+-->
+
+---
+
+## 📄 License
+
+[Apache-2.0](LICENSE)。安全问题请走 [SECURITY.md](SECURITY.md) 的私下报告渠道，别开公开 issue。
