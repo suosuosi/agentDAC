@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import re
+
 DEVICE_TEMPLATES = {
     "linux": {
         "label": "Linux 主机 · 通用 SSH",

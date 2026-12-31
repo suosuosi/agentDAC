@@ -35,7 +35,7 @@ from .store import GrantsStore, GrantNotFound
 from .totp import TotpError, TotpVerifier
 from .recovery import startup_recovery, reaper_loop
 
-VERSION = "3.2.0"
+VERSION = "3.2.1"
 
 
 def secrets_dir() -> Path:

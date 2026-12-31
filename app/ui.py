@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import quote as _uq
 
 import pyotp
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, Request, UploadFile
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                RedirectResponse, Response)
 from fastapi.templating import Jinja2Templates
@@ -529,11 +529,12 @@ def create_ui_router() -> APIRouter:
 
     # ---------- 设备类型模板（导入/导出/删除，人审后生效） ----------
     @router.post("/ui/templates/import")
-    async def templates_import(request: Request, import_file: UploadFile = None):
+    async def templates_import(request: Request, import_file: UploadFile = None,
+                               csrf: str = Form("")):
         sid, redirect = _guard_page(request)
         if redirect:
             return redirect
-        bad = _guard_post(request, {}, sid)
+        bad = _guard_post(request, {"csrf": csrf}, sid)
         if bad:
             return bad
         state = request.app.state.broker
@@ -546,6 +547,9 @@ def create_ui_router() -> APIRouter:
         errs = validate_template_json(raw)
         if errs:
             return _back(base="/ui/devices", m="tplm", err="；".join(errs)[:300])
+        # 社区手写模板可能缺 defaults（校验不强制）——预览与导入前归一化，防预览页 500
+        raw.setdefault("defaults", {"totp_required": True, "cmd_mode": "whitelist",
+                                    "time_minutes": 5})
         payload = _b64.urlsafe_b64encode(
             json.dumps(raw, ensure_ascii=False).encode()).decode()
         rows = _device_rows(state)

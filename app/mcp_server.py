@@ -24,7 +24,7 @@ PROTOCOL_VERSION = "2025-06-18"
 MCP_SERVER_NAME = "agentdac"
 
 
-def create_mcp_router(version: str = "3.2.0") -> APIRouter:
+def create_mcp_router(version: str = "3.2.1") -> APIRouter:
     router = APIRouter()
 
     def _client_from(request: Request):

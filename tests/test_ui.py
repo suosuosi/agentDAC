@@ -580,3 +580,82 @@ def test_backup_export_keys_are_plaintext_inside_encrypted_archive(tmp_path, mon
         for n in key_members:
             inner = t.extractfile(n).read()
             assert not is_encrypted(inner), f"备份内 {n} 必须是明文（由备份口令统一加密）"
+
+
+def test_backup_import_roundtrip_multipart(tmp_path, monkeypatch):
+    """回归（v3.2.1 真实事故）：ui.py 未导入 UploadFile，悬空注解被 FastAPI 静默降级——
+    文件上传端点永远收到 None 报「未选择文件」。此测试用真实 multipart 锁死
+    导出→下载→全新实例导入 的全链路。"""
+    from app.security import is_encrypted
+    c1 = make_client(tmp_path)
+    login(c1)
+    csrf = csrf_of(c1.get("/ui/maintenance").text)
+    r = c1.post("/ui/export", data={"csrf": csrf, "inc_keys": "on",
+                                    "passphrase": "round-trip-1",
+                                    "confirm": "round-trip-1"},
+                follow_redirects=False)
+    assert r.status_code == 303
+    enc = sorted((tmp_path / "data" / "exports").glob("*.enc"))[-1].read_bytes()
+    assert is_encrypted(enc)
+    # 全新实例（独立三区）导入该备份
+    monkeypatch.setenv("AGENTDAC_KEYS_DIR", str(tmp_path / "keys2"))
+    monkeypatch.setenv("AGENTDAC_PUB_DIR", str(tmp_path / "pub2"))
+    (tmp_path / "inst2").mkdir()
+    c2 = make_client(tmp_path / "inst2")
+    login(c2)
+    csrf2 = csrf_of(c2.get("/ui/maintenance").text)
+    r2 = c2.post("/ui/import",
+                 data={"csrf": csrf2, "passphrase": "round-trip-1"},
+                 files={"import_file": ("agentdac-backup.enc", enc,
+                                        "application/octet-stream")},
+                 follow_redirects=False)
+    assert r2.status_code == 303
+    # 导入成功 → 重定向带成功消息（导入会恢复源实例 admin_secret，旧会话失效，
+    # 跟随重定向会落到登录页——这是正确的安全行为，故断言 303 位置而非渲染页）
+    from urllib.parse import unquote
+    assert "err=" not in r2.headers["location"], r2.headers["location"]
+    assert "备份导入完成" in unquote(r2.headers["location"])
+    assert (tmp_path / "keys2" / "admin_secret").exists()
+
+
+def test_template_import_multipart(tmp_path):
+    """回归（v3.2.1 同根因）：模板导入上传通道同样受悬空注解影响——用真实 multipart 锁死。"""
+    c = make_client(tmp_path)
+    login(c)
+    tpl = {"template_id": "my-nas", "name": "我的 NAS", "icon": "💾",
+           "desc": "社区分享模板", "family": "unraid",
+           "ops": [{"op": "status", "label": "状态", "template": "uname -a",
+                    "risk": "read"}]}
+    csrf = csrf_of(c.get("/ui/devices").text)
+    r = c.post("/ui/templates/import",
+               data={"csrf": csrf},
+               files={"import_file": ("my-nas.json",
+                                      json.dumps(tpl, ensure_ascii=False).encode(),
+                                      "application/json")},
+               follow_redirects=False)
+    assert r.status_code == 200, "合法模板上传应直达逐条审阅页"
+    assert "逐条审阅" in r.text and "我的 NAS" in r.text
+
+
+def test_all_route_annotations_resolve(tmp_path):
+    """结构守卫（v3.2.1）：全路由注解必须可解析。
+    `from __future__ import annotations` 下，未导入的名字（如 UploadFile）不会在
+    定义时报错，而是被 FastAPI 静默降级为普通参数——端点照常注册、照常 200，
+    只是文件永远为 None。这类静默断肢必须在此被拦截。"""
+    import typing
+    app = make_client(tmp_path).app
+    bad = []
+    for route in app.routes:
+        endpoint = getattr(route, "endpoint", None)
+        if endpoint is None:
+            continue
+        try:
+            hints = typing.get_type_hints(endpoint)
+        except Exception as e:
+            bad.append(f"{getattr(route, 'path', '?')}: {type(e).__name__}: {str(e)[:80]}")
+            continue
+        # 注解解析成 None（悬空名字被吞掉的另一形态）同样视为事故
+        for pname, ann in hints.items():
+            if ann is type(None) and pname not in ("return",):
+                bad.append(f"{getattr(route, 'path', '?')}.{pname}: 注解解析为 NoneType")
+    assert not bad, f"存在悬空/异常注解: {bad}"
