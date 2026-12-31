@@ -10,7 +10,7 @@ set -e
 SRC="${AGENTDAC_SRC:-/opt/agentdac-src}"         # 构建目录（含 Dockerfile 与 app/）
 GW_PORT="${AGENTDAC_GW_PORT:-8929}"              # 网关端口
 GW_BIND="${AGENTDAC_GW_BIND:-}"                  # 绑定的内网 IP（留空 = 绑定所有接口）
-VER="${AGENTDAC_VERSION:-v3.1.1}"                # 镜像标签
+VER="${AGENTDAC_VERSION:-v3.2.2}"                # 镜像标签
 NAME_NEW="${AGENTDAC_CONTAINER:-agentdac}"       # 容器名
 # 旧容器名列表：升级时按顺序尝试打捞历史数据（按需增删）
 OLD_NAMES="${AGENTDAC_OLD_CONTAINERS:-agentdac agentdoorman}"

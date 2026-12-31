@@ -35,7 +35,7 @@ from .store import GrantsStore, GrantNotFound
 from .totp import TotpError, TotpVerifier
 from .recovery import startup_recovery, reaper_loop
 
-VERSION = "3.2.1"
+VERSION = "3.2.2"
 
 
 def secrets_dir() -> Path:
@@ -430,6 +430,10 @@ def create_app(data_dir: str | None = None, *, enable_reaper: bool = True) -> Fa
         try:
             state.sessions.get_for_client(sid, client["name"])
         except SessionError as e:
+            # 过期会话：get 已顺带清尸，直接视为关闭成功（v3.2.2：此前报
+            # session_expired 误导 agent 以为窗口还占着——实际早已放行新窗）
+            if e.code == "session_expired":
+                return {"closed": True, "was_expired": True}
             raise ApiError(404 if e.code != "session_owner_mismatch" else 403, e.code)
         state.sessions.close(sid)
         state.audit.append({"event": "session_close", "client": client["name"],

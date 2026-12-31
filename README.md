@@ -4,7 +4,7 @@
 >
 > 给 AI 助手加一道"服务端强制人审"的门：它想动你的设备，先找你要手机验证码。
 
-![CI](https://github.com/suosuosi/agentDAC/actions/workflows/ci.yml/badge.svg) ![version](https://img.shields.io/badge/version-v3.2.1-2f6bff) ![license](https://img.shields.io/badge/license-Apache--2.0-blue) ![python](https://img.shields.io/badge/Python-3.12+-3776AB) ![docker](https://img.shields.io/badge/Docker-ready-2496ED) ![mcp](https://img.shields.io/badge/MCP-%2Fmcp-8A2BE2) ![author](https://img.shields.io/badge/author-suosuosi-orange)
+![CI](https://github.com/suosuosi/agentDAC/actions/workflows/ci.yml/badge.svg) ![version](https://img.shields.io/badge/version-v3.2.2-2f6bff) ![license](https://img.shields.io/badge/license-Apache--2.0-blue) ![python](https://img.shields.io/badge/Python-3.12+-3776AB) ![docker](https://img.shields.io/badge/Docker-ready-2496ED) ![mcp](https://img.shields.io/badge/MCP-%2Fmcp-8A2BE2) ![author](https://img.shields.io/badge/author-suosuosi-orange)
 
 ---
 

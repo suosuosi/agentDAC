@@ -24,7 +24,7 @@ PROTOCOL_VERSION = "2025-06-18"
 MCP_SERVER_NAME = "agentdac"
 
 
-def create_mcp_router(version: str = "3.2.1") -> APIRouter:
+def create_mcp_router(version: str = "3.2.2") -> APIRouter:
     router = APIRouter()
 
     def _client_from(request: Request):
@@ -208,6 +208,9 @@ def create_mcp_router(version: str = "3.2.1") -> APIRouter:
             try:
                 state.sessions.get_for_client(sid, client["name"])
             except SessionError as e:
+                # 过期会话在 get 时已清尸——视为关闭成功（v3.2.2，与 /v1 对齐）
+                if e.code == "session_expired":
+                    return ok({"closed": True, "was_expired": True})
                 return err(f"会话无效：{e.code}")
             state.sessions.close(sid)
             state.audit.append({"event": "session_close", "client": client["name"],

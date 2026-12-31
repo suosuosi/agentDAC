@@ -94,7 +94,12 @@ class SessionManager:
             return closed
 
     def all(self) -> list[dict]:
+        """仅返回活跃窗口（顺带清尸：过期记录原地删除）。
+        v3.2.2 修复：此前过期会话也出现在 status/设备页——agent 误以为窗口还活着。"""
         with self._lock:
+            dead = [sid for sid, s in self._s.items() if self._expired(s)]
+            for sid in dead:
+                self._s.pop(sid, None)
             return [dict(v) for v in self._s.values()]
 
 
