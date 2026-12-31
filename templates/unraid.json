@@ -1,0 +1,23 @@
+{
+  "template_id": "unraid",
+  "version": 1,
+  "builtin": true,
+  "name": "NAS / 服务器 · Unraid 系",
+  "icon": "💾",
+  "desc": "预置：磁盘空间（宿主 Docker 操作默认拉黑——门房自身跑在 Docker 里）",
+  "family": "unraid",
+  "defaults": {
+    "totp_required": true,
+    "cmd_mode": "whitelist",
+    "time_minutes": 5
+  },
+  "ops": [
+    {
+      "op": "df",
+      "label": "磁盘空间",
+      "desc": "存储池剩余空间",
+      "template": "df -h /mnt/user",
+      "risk": "read"
+    }
+  ]
+}

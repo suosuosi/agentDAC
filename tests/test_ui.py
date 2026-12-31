@@ -523,3 +523,60 @@ def test_sessions_endpoint_and_page_injection(tmp_path):
     # 表单提交永远报「未知 agent」，续期功能整体不可用）
     m = re.search(r'id="rn-client">(.*?)</select>', page, re.S)
     assert m and "<option" in m.group(1), "续期弹窗 agent 下拉不能为空"
+
+
+def test_secrets_encryption_banner_and_keygen(tmp_path, monkeypatch):
+    """v3.2 私钥区落盘加密：未设口令→总览横幅警告；设了→横幅消失 + 新钥匙密文落盘。"""
+    from app.security import is_encrypted
+    c = make_client(tmp_path)
+    login(c)
+    # 未设口令：总览应有明文警告横幅
+    page = c.get("/ui").text
+    assert "私钥区未加密" in page and "AGENTDAC_SECRETS_PASSPHRASE" in page
+    # 设口令 → 横幅消失，维护页显示已开启
+    monkeypatch.setenv("AGENTDAC_SECRETS_PASSPHRASE", "ui-test-pass-1")
+    page2 = c.get("/ui").text
+    assert "私钥区未加密" not in page2
+    maint = c.get("/ui/maintenance").text
+    assert "已开启" in maint
+    # 添加设备：broker_key 必须密文落盘，公钥区仍是明文
+    csrf = csrf_of(c.get("/ui/devices").text)
+    r = c.post("/ui/devices/add", data={"csrf": csrf, "template": "linux",
+                                        "display": "加密主机", "name": "",
+                                        "host": "192.168.1.60", "port": "22",
+                                        "user": ""}, follow_redirects=False)
+    assert r.status_code == 303
+    dev_name = re.search(r"dev=([\w-]+)", r.headers["location"]).group(1)
+    from app.ui import _secrets_dir, _pub_path
+    keyp = _secrets_dir() / "devices" / dev_name / "broker_key"
+    assert keyp.exists() and is_encrypted(keyp.read_bytes()), "设口令后新钥匙必须密文落盘"
+    pubf = _pub_path(keyp)
+    assert pubf.exists() and pubf.read_text().startswith("ssh-ed25519"), "公钥区保持明文"
+
+
+def test_backup_export_keys_are_plaintext_inside_encrypted_archive(tmp_path, monkeypatch):
+    """设口令环境导出含私钥备份：tar 内必须是明文（备份自身口令加密统一保护）。"""
+    import io
+    import tarfile
+    from app.security import is_encrypted
+    c = make_client(tmp_path)
+    login(c)
+    monkeypatch.setenv("AGENTDAC_SECRETS_PASSPHRASE", "ui-test-pass-2")
+    csrf = csrf_of(c.get("/ui/maintenance").text)
+    r = c.post("/ui/export", data={"csrf": csrf, "inc_keys": "on",
+                                   "passphrase": "backup-pass-9",
+                                   "confirm": "backup-pass-9"},
+               follow_redirects=False)
+    assert r.status_code == 303
+    exports = sorted((_p for _p in (c.app.state.broker.data / "exports").glob("*.enc")),
+                     key=lambda p: p.name)
+    assert exports, "应生成 .enc 备份"
+    from app.security import decrypt_blob
+    blob = decrypt_blob(exports[-1].read_bytes(), "backup-pass-9")
+    with tarfile.open(fileobj=io.BytesIO(blob)) as t:
+        names = t.getnames()
+        key_members = [n for n in names if n.startswith("keys/") and n != "keys/"]
+        assert key_members, "备份应含私钥区文件"
+        for n in key_members:
+            inner = t.extractfile(n).read()
+            assert not is_encrypted(inner), f"备份内 {n} 必须是明文（由备份口令统一加密）"

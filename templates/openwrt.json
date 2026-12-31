@@ -1,0 +1,77 @@
+{
+  "template_id": "openwrt",
+  "version": 1,
+  "builtin": true,
+  "name": "路由器 · OpenWrt 系",
+  "icon": "🌐",
+  "desc": "预置：配置查看/日志/VPN/磁盘",
+  "family": "openwrt",
+  "defaults": {
+    "totp_required": true,
+    "cmd_mode": "whitelist",
+    "time_minutes": 5
+  },
+  "ops": [
+    {
+      "op": "op1",
+      "label": "系统信息",
+      "desc": "版本、内核、运行时间",
+      "template": "uname -a",
+      "risk": "read"
+    },
+    {
+      "op": "uci_show",
+      "label": "配置查看",
+      "desc": "查看指定模块的设置（网络/防火墙等）",
+      "template": "uci show {section}",
+      "risk": "read",
+      "params": {
+        "section": "^[a-zA-Z0-9_.@-]+$"
+      }
+    },
+    {
+      "op": "wg_show",
+      "label": "VPN 隧道状态",
+      "desc": "WireGuard 隧道详情",
+      "template": "wg show",
+      "risk": "read"
+    },
+    {
+      "op": "log_tail",
+      "label": "最近日志",
+      "desc": "系统日志最后 N 行",
+      "template": "logread | tail -n {n}",
+      "risk": "read",
+      "params": {
+        "n": "^[0-9]{1,4}$"
+      }
+    },
+    {
+      "op": "df",
+      "label": "磁盘空间",
+      "desc": "存储剩余空间",
+      "template": "df -h",
+      "risk": "read"
+    },
+    {
+      "op": "iface_up",
+      "label": "启用网络",
+      "desc": "打开指定网络",
+      "template": "ifup {iface}",
+      "risk": "write",
+      "params": {
+        "iface": "^[a-zA-Z0-9_-]+$"
+      }
+    },
+    {
+      "op": "iface_down",
+      "label": "停用网络",
+      "desc": "关闭指定网络",
+      "template": "ifdown {iface}",
+      "risk": "write",
+      "params": {
+        "iface": "^[a-zA-Z0-9_-]+$"
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "template_id": "custom",
+  "version": 1,
+  "builtin": true,
+  "name": "自定义 · 从零开始",
+  "icon": "🧩",
+  "desc": "装完钥匙后自己添加操作（适合不常见的设备）",
+  "family": "linux",
+  "defaults": {
+    "totp_required": true,
+    "cmd_mode": "whitelist",
+    "time_minutes": 5
+  },
+  "ops": []
+}

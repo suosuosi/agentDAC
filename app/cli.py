@@ -24,12 +24,18 @@ def _data_dir() -> Path:
 
 
 def _gen_key(path: Path, comment: str) -> None:
+    """生成密钥经临时目录：私钥经 write_secret 落盘（配合私钥区落盘加密）。"""
+    from .secrets_io import write_secret
+    import subprocess
+    import tempfile
     path.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(path.parent, 0o700)
-    import subprocess
-    subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(path),
-                    "-C", comment], check=True, capture_output=True)
-    os.chmod(path, 0o600)
+    with tempfile.TemporaryDirectory(prefix="agentdac-gen-") as td:
+        tmpk = Path(td) / "k"
+        subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(tmpk),
+                        "-C", comment], check=True, capture_output=True)
+        write_secret(path, tmpk.read_bytes())
+        Path(str(path) + ".pub").write_bytes(tmpk.with_suffix(".pub").read_bytes())
 
 
 def cmd_init(a: argparse.Namespace) -> None:
@@ -96,9 +102,8 @@ def cmd_init(a: argparse.Namespace) -> None:
 def cmd_enroll_totp(a: argparse.Namespace) -> None:
     data = _data_dir()
     secret = pyotp.random_base32()
-    seed_path = data / "totp.secret"
-    seed_path.write_text(secret + "\n", encoding="utf-8")
-    os.chmod(seed_path, 0o600)
+    from .secrets_io import write_secret_text
+    write_secret_text(data / "totp.secret", secret + "\n")
     uri = pyotp.TOTP(secret).provisioning_uri(
         name="agentdac", issuer_name="agentdac")
     print("=== 用 Google Authenticator/Aegis「手动输入设置密钥」添加以下内容 ===")

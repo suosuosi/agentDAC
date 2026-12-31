@@ -39,11 +39,14 @@ class SshExecDriver:
         self._pinned_fp = params.get("host_key_fp")
 
     def _client(self) -> paramiko.SSHClient:
+        # 私钥经内存加载（配合 /keys 落盘加密，不经临时文件）
+        from ..secrets_io import read_secret_text
+        from .base import load_pkey
         c = paramiko.SSHClient()
         c.set_missing_host_key_policy(_PinnedPolicy(self._pinned_fp))
         c.connect(self._device.host, port=self._device.port,
                   username=self._device.user,
-                  key_filename=self._broker_key,
+                  pkey=load_pkey(read_secret_text(self._broker_key)),
                   timeout=10, allow_agent=False, look_for_keys=False)
         return c
 

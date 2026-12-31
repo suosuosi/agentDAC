@@ -1,0 +1,57 @@
+{
+  "template_id": "linux",
+  "version": 1,
+  "builtin": true,
+  "name": "Linux 主机 · 通用 SSH",
+  "icon": "🐧",
+  "desc": "最通用：任何能 SSH 的 Linux（预置：状态/日志/磁盘/服务）",
+  "family": "linux",
+  "defaults": {
+    "totp_required": true,
+    "cmd_mode": "whitelist",
+    "time_minutes": 5
+  },
+  "ops": [
+    {
+      "op": "uname",
+      "label": "系统信息",
+      "desc": "版本与运行时间",
+      "template": "uname -a && uptime",
+      "risk": "read"
+    },
+    {
+      "op": "df",
+      "label": "磁盘空间",
+      "desc": "各分区剩余空间",
+      "template": "df -h",
+      "risk": "read"
+    },
+    {
+      "op": "mem",
+      "label": "内存占用",
+      "desc": "内存使用情况",
+      "template": "free -h",
+      "risk": "read"
+    },
+    {
+      "op": "svc_status",
+      "label": "服务状态",
+      "desc": "某个服务的运行状态",
+      "template": "systemctl status {service}",
+      "risk": "read",
+      "params": {
+        "service": "^[A-Za-z0-9_.@-]+$"
+      }
+    },
+    {
+      "op": "svc_restart",
+      "label": "重启一个服务",
+      "desc": "重启指定系统服务",
+      "template": "systemctl restart {service}",
+      "risk": "write",
+      "params": {
+        "service": "^[A-Za-z0-9_.@-]+$"
+      }
+    }
+  ]
+}

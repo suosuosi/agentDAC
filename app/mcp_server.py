@@ -17,13 +17,14 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 from .config import verify_token_sha
+from .ops import SelfProtectViolation
 from .sessions import SessionError
 
 PROTOCOL_VERSION = "2025-06-18"
 MCP_SERVER_NAME = "agentdac"
 
 
-def create_mcp_router(version: str = "3.1.1") -> APIRouter:
+def create_mcp_router(version: str = "3.2.0") -> APIRouter:
     router = APIRouter()
 
     def _client_from(request: Request):
@@ -236,6 +237,13 @@ def create_mcp_router(version: str = "3.1.1") -> APIRouter:
             return err(f"无权执行：{str(e).split(':')[0]}")
         try:
             command = state.catalog.validate_and_render(op, params)
+        except SelfProtectViolation as e:
+            # 自保护拦截必须留痕（v3.2：此前静默返回不落审计）
+            state.audit.append({"event": "exec_denied", "client": client["name"],
+                                "op": op.name, "device": op.device,
+                                "reason": "self_protect", "detail": str(e)[:200],
+                                "via": "mcp"})
+            return err("⛔ 自保护拦截：触及网关自身的命令一律拒绝，不予执行。")
         except ValueError as e:
             return err(f"参数不合法：{e}")
         if device.cmd_mode == "blacklist" and device.blacklist:

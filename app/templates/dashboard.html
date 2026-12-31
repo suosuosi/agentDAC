@@ -1,6 +1,10 @@
 {% extends "base.html" %}{% block body %}
 <div class="page-title">总览</div>
 <div class="page-desc">门禁系统运行状态一览 · 网关 {{ host }}</div>
+{% if not secrets_encrypted %}
+<div class="alert al-error" style="margin-bottom:14px"><span>🔓</span><span><b>私钥区未加密</b>：设备私钥/验证码种子当前明文落盘。建议在部署环境设置
+<code>AGENTDAC_SECRETS_PASSPHRASE</code> 环境变量并重启容器——自动全区 AES-256-GCM 密文化（详见 README）。</span></div>
+{% endif %}
 <div class="stats">
   <div class="stat-card"><div class="stat-ico blue">🖥️</div><div><div class="stat-val">{{ devices | length }}</div>
     <div class="stat-label">受管设备 · 在线 {{ online }} / 停用 {{ devices | rejectattr('enabled') | list | length }}</div></div></div>

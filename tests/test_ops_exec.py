@@ -225,12 +225,19 @@ def test_blacklist_mode_blocks_dangerous(tmp_path):
 
 
 def test_self_protect_denies_broker_target(tmp_path):
+    """自保护拦截 → 403 self_protect_violation 且必须落审计
+    （v3.2：此前静默 400 param_invalid 不留痕——2026-12-30 门控实测发现的缺口）。"""
     c = make_client(tmp_path)
     sid = open_session(c, "write").json()["session_id"]
     r = c.post("/v1/exec", headers=bearer(),
                json={"session_id": sid, "op": "fake_docker",
                      "params": {"container": "dsh-broker"}})
-    assert r.status_code == 400 and r.json()["error"] == "param_invalid"
+    assert r.status_code == 403 and r.json()["error"] == "self_protect_violation"
+    lines = c.get("/v1/audit?limit=50", headers=bearer()).json()["lines"]
+    hits = [l for l in lines if l.get("event") == "exec_denied"
+            and l.get("reason") == "self_protect"]
+    assert hits, "自保护拒绝必须落 exec_denied 审计"
+    assert hits[-1]["op"] == "fake_docker" and hits[-1]["client"] == "vm-agent"
     r2 = c.post("/v1/exec", headers=bearer(),
                 json={"session_id": sid, "op": "fake_docker",
                       "params": {"container": "openlist"}})

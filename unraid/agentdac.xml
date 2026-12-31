@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>agentdac</Name>
+  <Repository>ghcr.io/suosuosi/agentdac:latest</Repository>
+  <Registry>https://github.com/suosuosi/agentDAC/pkgs/container/agentdac</Registry>
+  <Network>bridge</Network>
+  <MyIP></MyIP>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/suosuosi/agentDAC/issues</Support>
+  <Project>https://github.com/suosuosi/agentDAC</Project>
+  <Category>Productivity: Tools Status:Stable</Category>
+  <Overview>agentDAC · 智能体设备门禁：给 AI 助手加一道「服务端强制人审」的门——AI 每次操作先向主人要手机 6 位验证码（TOTP），限时窗口内只能执行划定的命令；AI 零凭据（设备 SSH 密钥由网关自持）、全量审计、自保护拦截（AI 无法触碰网关自身）。
+
+⚠️ 数据全部存于容器内层（/data 配置审计 · /keys 私钥区 · /pub 公钥区），Unraid 里「更新容器」会重建容器 = 数据全丢。更新前务必先打开 管理台 → 系统维护 导出分项备份（含私钥的备份强制口令加密），更新完成后再导入恢复。</Overview>
+  <WebUI>http://[IP]:[PORT:8929]/ui</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/suosuosi/agentDAC/main/unraid/agentdac.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/suosuosi/agentDAC/main/docs/icon.png</Icon>
+  <ExtraParams></ExtraParams>
+  <PostArgs></PostArgs>
+  <CPUSet></CPUSet>
+  <DateInstalled></DateInstalled>
+  <DonateText></DonateText>
+  <DonateLink></DonateLink>
+  <Requires></Requires>
+  <Config Name="Web 管理台 / API / MCP" Target="8929" Default="8929" Mode="tcp" Description="管理台(/ui)、REST(/v1) 与 MCP(/mcp) 共用端口。建议把映射 IP 固定为内网地址，只暴露给内网" Type="Port" Display="always" Required="true" Mask="false">8929</Config>
+  <Config Name="时区" Target="TZ" Default="Asia/Shanghai" Description="容器时区（审计时间戳用）" Type="Variable" Display="always" Required="false" Mask="false">Asia/Shanghai</Config>
+  <Config Name="私钥区加密口令" Target="AGENTDAC_SECRETS_PASSPHRASE" Default="" Description="设置后 /keys 私钥区（设备私钥/验证码种子/管理密钥）AES-256-GCM 密文落盘；留空=明文落盘（管理台总览会显示警告）。口令丢失=私钥区无法解密，请像保险柜钥匙一样保管" Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+</Container>

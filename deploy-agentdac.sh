@@ -15,6 +15,7 @@ NAME_NEW="${AGENTDAC_CONTAINER:-agentdac}"       # 容器名
 # 旧容器名列表：升级时按顺序尝试打捞历史数据（按需增删）
 OLD_NAMES="${AGENTDAC_OLD_CONTAINERS:-agentdac agentdoorman}"
 PROXY="${AGENTDAC_BUILD_PROXY:-}"                # 构建期代理（可选，如 http://x.x.x.x:7890）
+IMG="${AGENTDAC_IMAGE:-}"                        # 预构建镜像（如 ghcr.io/suosuosi/agentdac:latest）——设了跳过本地构建
 
 echo "[1/6] 构建镜像 agentDAC $VER ..."
 cd "$SRC"
@@ -22,7 +23,11 @@ BUILD_ARGS=()
 if [ -n "$PROXY" ]; then
   BUILD_ARGS=(--build-arg "HTTP_PROXY=$PROXY" --build-arg "HTTPS_PROXY=$PROXY")
 fi
-if ! docker build --progress=plain "${BUILD_ARGS[@]}" -t "agentdac:$VER" .; then
+if [ -n "$IMG" ]; then
+  echo "  使用预构建镜像 $IMG"
+  docker pull "$IMG"
+  docker tag "$IMG" "agentdac:$VER"
+elif ! docker build --progress=plain "${BUILD_ARGS[@]}" -t "agentdac:$VER" .; then
   echo "❌ 构建失败——把上面输出贴给 AI"; exit 1
 fi
 
@@ -50,7 +55,9 @@ echo "[3/6] 重建容器（数据由打捞包自动恢复：密码/设备/agent/
 docker rm -fv $OLD_NAMES 2>/dev/null || true
 BIND_OPT=""
 [ -n "$GW_BIND" ] && BIND_OPT="${GW_BIND}:"
+# AGENTDAC_SECRETS_PASSPHRASE：私钥区落盘加密口令（可选；设了=全区 AES-GCM 密文落盘）
 docker create --name "$NAME_NEW" -p "${BIND_OPT}${GW_PORT}:${GW_PORT}" -e TZ=Asia/Shanghai \
+  -e AGENTDAC_SECRETS_PASSPHRASE="${AGENTDAC_SECRETS_PASSPHRASE:-}" \
   --user 99:100 --restart unless-stopped \
   "agentdac:$VER" >/dev/null
 if [ -f "$SRC/keys-salvage.tar.gz" ]; then

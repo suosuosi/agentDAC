@@ -1,0 +1,85 @@
+{
+  "template_id": "mikrotik",
+  "version": 1,
+  "builtin": true,
+  "name": "路由器 · MikroTik",
+  "icon": "🌐",
+  "desc": "预置：接口/WiFi 名单/VPN 隧道/日志",
+  "family": "mikrotik",
+  "defaults": {
+    "totp_required": true,
+    "cmd_mode": "whitelist",
+    "time_minutes": 5
+  },
+  "ops": [
+    {
+      "op": "op1",
+      "label": "路由器概况",
+      "desc": "名字、版本、运行时间",
+      "template": "/system identity print",
+      "risk": "read"
+    },
+    {
+      "op": "op2",
+      "label": "网络接口状态",
+      "desc": "每个网口的名字、开关状态",
+      "template": "/interface print",
+      "risk": "read"
+    },
+    {
+      "op": "ip_addr",
+      "label": "IP 地址列表",
+      "desc": "各网口的 IP 配置",
+      "template": "/ip address print",
+      "risk": "read"
+    },
+    {
+      "op": "dhcp_leases",
+      "label": "谁连着网络",
+      "desc": "当前连接的所有设备名单",
+      "template": "/ip dhcp-server lease print",
+      "risk": "read"
+    },
+    {
+      "op": "wg",
+      "label": "VPN 隧道状态",
+      "desc": "WireGuard 隧道列表",
+      "template": "/interface wireguard print",
+      "risk": "read"
+    },
+    {
+      "op": "wg_peers",
+      "label": "VPN 用户列表",
+      "desc": "隧道上的所有用户",
+      "template": "/interface wireguard peers print",
+      "risk": "read"
+    },
+    {
+      "op": "log",
+      "label": "系统日志",
+      "desc": "路由器最近发生的事",
+      "template": "/log print",
+      "risk": "read"
+    },
+    {
+      "op": "iface_enable",
+      "label": "打开一个网络接口",
+      "desc": "把指定网口设为启用",
+      "template": "/interface enable {name}",
+      "risk": "write",
+      "params": {
+        "name": "^[A-Za-z0-9-]+$"
+      }
+    },
+    {
+      "op": "iface_disable",
+      "label": "关闭一个网络接口",
+      "desc": "把指定网口停用（关错会断网）",
+      "template": "/interface disable {name}",
+      "risk": "write",
+      "params": {
+        "name": "^[A-Za-z0-9-]+$"
+      }
+    }
+  ]
+}

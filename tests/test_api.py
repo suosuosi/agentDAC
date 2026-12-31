@@ -81,7 +81,7 @@ def code_for(step_offset: int = 0) -> str:
 def test_healthz(client):
     r = client.get("/healthz")
     assert r.status_code == 200
-    assert r.json() == {"ok": True, "version": "3.1.1"}
+    assert r.json() == {"ok": True, "version": "3.2.0"}
 
 
 def test_status_requires_token(client):

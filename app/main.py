@@ -26,14 +26,16 @@ from .config import CONFIG_VERSION, Config, load_config, verify_token_sha
 from .drivers import (DRIVER_CLASSES, FULL_GRANT_DRIVERS, create_driver,
                       create_exec_driver)
 from .mcp_server import create_mcp_router
-from .ops import Clients, OpCatalog, raw_op_name
+from .ops import Clients, OpCatalog, SelfProtectViolation, raw_op_name
+from .secrets_io import (SecretsCryptoError, ensure_zone_crypto, read_secret_text,
+                         with_plaintext, write_secret_text)
 from .security import LoginLockout, SignedCookie, new_hex
 from .sessions import SessionError, SessionManager
-from .store import GrantsStore, GrantExists, GrantNotFound
+from .store import GrantsStore, GrantNotFound
 from .totp import TotpError, TotpVerifier
 from .recovery import startup_recovery, reaper_loop
 
-VERSION = "3.1.1"
+VERSION = "3.2.0"
 
 
 def secrets_dir() -> Path:
@@ -158,6 +160,7 @@ class AppState:
             except PermissionError:
                 pass  # 粘滞位限制：无法删除 root 注入文件，无碍（标记已防重复解包）
         # 公钥自愈：私钥在而公钥缺（容器重建/打捞丢公钥区）→ 从私钥派生
+        # （经 with_plaintext 取明文副本：私钥区已加密时同样可自愈）
         dev_keys = sk / "devices"
         if dev_keys.exists():
             for keyf in dev_keys.glob("*/broker_key"):
@@ -166,8 +169,9 @@ class AppState:
                     try:
                         import subprocess as _sp
                         pubf.parent.mkdir(parents=True, exist_ok=True)
-                        _r = _sp.run(["ssh-keygen", "-y", "-f", str(keyf)],
-                                     capture_output=True, text=True, timeout=10)
+                        with with_plaintext(keyf) as plain:
+                            _r = _sp.run(["ssh-keygen", "-y", "-f", str(plain)],
+                                         capture_output=True, text=True, timeout=10)
                         if _r.returncode == 0 and _r.stdout.strip():
                             pubf.write_text(_r.stdout.strip() + "\n", encoding="utf-8")
                     except Exception:
@@ -180,6 +184,11 @@ class AppState:
                     shutil.copytree(src, dst)
                 else:
                     shutil.copy2(src, dst)
+        # 私钥区落盘加密（v3.2）：设了 AGENTDAC_SECRETS_PASSPHRASE → 全区密文化；
+        # 未设而区已密 → fail-closed 拒启；错口令 → fail-fast（ SecretsCryptoError ）
+        zone = ensure_zone_crypto(sk)
+        if zone != "empty":
+            print(f"[bootstrap] 私钥区落盘加密: {'已开启（AES-256-GCM）' if zone == 'encrypted' else '未开启（明文，总览页有横幅提醒）'}")
         # 配置自愈：损坏 → 先尝试修复已知损伤 → 仍坏则备份并出厂重建
         cfgp = self.data / "config.json"
         if not cfgp.exists():
@@ -257,7 +266,7 @@ class AppState:
         self.verifier: TotpVerifier | None = None
         if self.cfg.totp.get("enabled", True) and secret_path.exists():
             self.verifier = TotpVerifier(
-                secret_path.read_text(encoding="utf-8"),
+                read_secret_text(secret_path),
                 window=int(self.cfg.totp.get("window", 1)),
                 lockout_fails=int(self.cfg.totp.get("lockout", {}).get("fails", 5)),
                 lockout_seconds=int(self.cfg.totp.get("lockout", {}).get("seconds", 600)),
@@ -278,9 +287,8 @@ class AppState:
     def admin_secret(self) -> str:
         path = secrets_dir() / "admin_secret"
         if not path.exists():
-            path.write_text(new_hex(32), encoding="utf-8")
-            os.chmod(path, 0o600)
-        return path.read_text(encoding="utf-8")
+            write_secret_text(path, new_hex(32))
+        return read_secret_text(path)
 
     def scoped_devices(self, client: dict) -> list:
         """按助手设备范围过滤的设备清单（修 /v1/status 信息泄漏）。"""
@@ -466,6 +474,12 @@ def create_app(data_dir: str | None = None, *, enable_reaper: bool = True) -> Fa
             raise ApiError(403, str(e).split(":")[0])
         try:
             command = state.catalog.validate_and_render(op, body.params)
+        except SelfProtectViolation as e:
+            # 自保护拦截必须留痕（v3.2：此前静默 400 不落审计——被拒操作恰是最该留痕的）
+            state.audit.append({"event": "exec_denied", "client": client["name"],
+                                "op": op.name, "device": op.device,
+                                "reason": "self_protect", "detail": str(e)[:200]})
+            raise ApiError(403, "self_protect_violation", detail=str(e)[:300])
         except ValueError as e:
             raise ApiError(400, "param_invalid", detail=str(e)[:300])
         # 门2：黑名单模式 → 自由命令/模板命令都过黑名单
@@ -641,7 +655,8 @@ def main() -> None:
     cfg = app.state.broker.cfg
     ssl_args = {}
     if cfg.tls:
-        ssl_args = {"ssl_certfile": cfg.tls["cert"], "ssl_keyfile": cfg.tls["key"]}
+        from .secrets_io import prepare_tls_paths
+        ssl_args = prepare_tls_paths(cfg.tls)   # 密文证书/私钥 → 明文临时副本（/dev/shm）
     uvicorn.run(app, host=cfg.listen_host, port=cfg.listen_port,
                 log_level="info", **ssl_args)
 

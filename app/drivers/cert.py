@@ -10,6 +10,7 @@ import datetime as _dt
 import tempfile
 from pathlib import Path
 
+from ..secrets_io import with_plaintext
 from .base import GrantCredential, _run, generate_ed25519_keypair, grant_id, key_fingerprint
 
 
@@ -27,11 +28,13 @@ class CertDriver:
             keypath = Path(td) / "key"
             _run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(keypath),
                   "-C", f"broker-grant-{gid}"])
-            _run(["ssh-keygen", "-s", self._ca_key,
-                  "-I", f"broker-grant-{gid}",
-                  "-n", ",".join(self._principals),
-                  "-V", f"+{ttl_minutes}m",
-                  str(keypath) + ".pub"])
+            # CA 私钥经临时明文副本签名（配合 /keys 落盘加密；副本用毕即删）
+            with with_plaintext(self._ca_key) as ca_plain:
+                _run(["ssh-keygen", "-s", str(ca_plain),
+                      "-I", f"broker-grant-{gid}",
+                      "-n", ",".join(self._principals),
+                      "-V", f"+{ttl_minutes}m",
+                      str(keypath) + ".pub"])
             priv = keypath.read_text(encoding="utf-8")
             cert = (keypath.with_name(keypath.name + "-cert.pub")).read_text(encoding="utf-8").strip()
             pub_line = (keypath.with_suffix(".pub")).read_text(encoding="utf-8").strip()

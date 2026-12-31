@@ -22,7 +22,8 @@
 <div class="kv" style="display:grid;grid-template-columns:160px 1fr;gap:8px;font-size:13px">
 <b>版本</b><span>agentDAC v{{ version }}</span>
 <b>访问地址</b><span>{{ host }}</span>
-<b>存储模式</b><span>全容器内层（升级由部署脚本自动打捞迁移；全新构建=从零开始）</span></div></div></div>
+<b>存储模式</b><span>全容器内层（升级由部署脚本自动打捞迁移；全新构建=从零开始）</span>
+<b>私钥区加密</b><span>{% if secrets_encrypted %}✅ 已开启（AES-256-GCM 落盘，AGENTDAC_SECRETS_PASSPHRASE）{% else %}未开启——私钥/种子明文落盘，设置 <code>AGENTDAC_SECRETS_PASSPHRASE</code> 后重启即全区密文化{% endif %}</span></div></div></div>
 
 <dialog id="dlg-export" class="sm">
   <div class="d-head"><h3>📦 导出备份（分项选择）</h3><button class="d-x" onclick="dlgExport.close()">✕</button></div>

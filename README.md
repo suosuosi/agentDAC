@@ -4,7 +4,7 @@
 >
 > 给 AI 助手加一道"服务端强制人审"的门：它想动你的设备，先找你要手机验证码。
 
-![CI](https://github.com/suosuosi/agentDAC/actions/workflows/ci.yml/badge.svg) ![version](https://img.shields.io/badge/version-v3.1.1-2f6bff) ![license](https://img.shields.io/badge/license-Apache--2.0-blue) ![python](https://img.shields.io/badge/Python-3.12+-3776AB) ![docker](https://img.shields.io/badge/Docker-ready-2496ED) ![mcp](https://img.shields.io/badge/MCP-%2Fmcp-8A2BE2) ![author](https://img.shields.io/badge/author-suosuosi-orange)
+![CI](https://github.com/suosuosi/agentDAC/actions/workflows/ci.yml/badge.svg) ![version](https://img.shields.io/badge/version-v3.2.0-2f6bff) ![license](https://img.shields.io/badge/license-Apache--2.0-blue) ![python](https://img.shields.io/badge/Python-3.12+-3776AB) ![docker](https://img.shields.io/badge/Docker-ready-2496ED) ![mcp](https://img.shields.io/badge/MCP-%2Fmcp-8A2BE2) ![author](https://img.shields.io/badge/author-suosuosi-orange)
 
 ---
 
@@ -37,6 +37,7 @@ agentDAC 在 AI 和你的设备中间加了一道门。AI 每次想动手，都�
 ### 1. 🔐 AI 零凭据
 
 设备密码、SSH 私钥、验证码种子，全部锁在网关容器深处，agent 的接口域根本摸不到。
+私钥区还支持 AES-256-GCM 落盘加密（`AGENTDAC_SECRETS_PASSPHRASE`），磁盘上躺的永远是密文。
 AI 手里只有一张 Bearer 通行证——你签发、你吊销，范围你划。
 
 ### 2. 📱 人审是服务端强制的
@@ -56,8 +57,8 @@ AI 不能重建自己的看守——网关的生命周期只能由人来管。
 
 ### 5. 📋 全量审计，人话记录
 
-开窗、执行、拦截、续期，每一步留痕。操作记录页分类筛选（agent 操作 / 系统事件）、
-关键词搜索、一键清理（保留 1 / 3 / 7 天）。
+开窗、执行、拦截、续期，每一步留痕——**自保护拦截也留痕**（被拒的命令恰恰最该记录）。
+操作记录页分类筛选（agent 操作 / 系统事件）、关键词搜索、一键清理（保留 1 / 3 / 7 天）。
 
 ### 6. 🔑 装钥匙不用碰命令行
 
@@ -71,19 +72,58 @@ AI 不能重建自己的看守——网关的生命周期只能由人来管。
 
 ### 8. 🧪 事故倒逼出来的测试网
 
-91 项测试，不只是跑通功能：渲染后的页面禁止嵌套表单、弹窗必须有入口、
+104 项测试，不只是跑通功能：渲染后的页面禁止嵌套表单、弹窗必须有入口、
 全生命周期无 500——每一条守卫背后都是一次真实事故。
 
 ---
 
 ## 🚀 快速开始
 
+### 方式一：直接拉镜像（推荐，不需要源码）
+
+镜像发布在 GitHub 容器仓库（多架构 amd64 / arm64）：
+
 ```bash
-git clone https://github.com/suosuosi/agentDAC.git && cd agentdac
+docker pull ghcr.io/suosuosi/agentdac:latest
+docker run -d --name agentdac \
+  -p 8929:8929 -e TZ=Asia/Shanghai \
+  -e AGENTDAC_SECRETS_PASSPHRASE=换成你的口令 \
+  --restart unless-stopped \
+  ghcr.io/suosuosi/agentdac:latest
+```
+
+> 口令说明见下方「数据与加密」；也可以先不设（明文落盘 + 管理台横幅提醒），之后再加。
+
+### 方式二：Unraid 用户（模板一键装）
+
+**A. 应用商店方式**：`Apps` → `Settings` → `Template Repositories` 填入：
+
+```
+https://raw.githubusercontent.com/suosuosi/agentDAC/main/unraid/agentdac.xml
+```
+
+然后 Apps 里搜索 **agentdac** 安装。
+
+**B. 手动方式**（任意 Unraid 版本都可行）：
+
+```bash
+wget -O /boot/config/plugins/dockerMan/templates-user/agentdac.xml \
+  https://raw.githubusercontent.com/suosuosi/agentDAC/main/unraid/agentdac.xml
+```
+
+然后 `Docker` 页 → `Add Container` → 模板下拉选 **agentdac**。
+
+> ⚠️ **Unraid 更新容器前必读**：数据全在容器内层，`更新` 会重建容器 = 数据全丢。
+> 先到 管理台 → 系统维护 导出分项备份（含私钥的备份强制口令加密），更新后再导入恢复。
+
+### 方式三：源码构建
+
+```bash
+git clone https://github.com/suosuosi/agentDAC.git && cd agentDAC
 docker build -t agentdac .
 docker run -d --name agentdac \
   -p 8929:8929 -e TZ=Asia/Shanghai \
-  --user 99:100 --restart unless-stopped \
+  --restart unless-stopped \
   agentdac
 ```
 
@@ -112,13 +152,28 @@ curl -X POST -H "$H" -H "Content-Type: application/json" \
      -d '{"session_id":"...","op":"nas_df","params":{}}' http://<主机>:8929/v1/exec
 ```
 
-数据全在容器内层（配置审计 / 私钥 / 公钥三区），升级用 `deploy-agentdac.sh` 自动打捞，零丢失。
+### 数据与加密
+
+数据全在容器内层（配置审计 / 私钥 / 公钥三区）。`deploy-agentdac.sh` 升级时自动打捞三区，零丢失；
+用其他方式（含 Unraid 更新）重建容器前，先到 系统维护 导出分项备份。
+
+设置 `AGENTDAC_SECRETS_PASSPHRASE` 后，私钥区（设备私钥/验证码种子/管理密钥）自动全区 AES-256-GCM 密文落盘；
+不设则明文落盘 + 管理台横幅提醒。**口令丢了 = 私钥区解不开，请像对待保险柜钥匙一样保管它。**
+
+---
+
+## 📦 设备模板
+
+内置 5 类设备模板（Linux / MikroTik / OpenWrt / Unraid / 自定义），[templates/](templates/) 目录下有对应的
+JSON 文件。别人的模板拿到手也别急着用：导入必须经「模板管理 → 导入 → 逐条人工审阅」确认后才生效——
+毕竟你要把设备的钥匙交给它登记的命令。
 
 ---
 
 ## ⚠️ 安全边界（诚实版）
 
 - agentDAC 的威胁模型是**管住 AI**，不是对抗宿主：能登 Docker 宿主机的人拥有一切，网关只应绑内网。
+- 私钥区落盘加密防的是磁盘/镜像/备份被拖走后直接读出私钥；口令以环境变量进容器，防不了能 `docker inspect` 的人——纵深防御的一层，不是绝对防线。
 - 审计日志随容器走，重建前先到「系统维护」做分项备份（私钥备份强制口令加密）。
 - 验证码是核心防线，全关三道门 = 直通，只对玩具设备使用。
 - 一次性密码引导：密码只用一次、不落盘；但别把它走不可信的网络路径。

@@ -195,3 +195,11 @@ def test_status_tool_scoped(client):
     names = [d["name"] for d in payload["devices"]]
     assert names == ["fake1", "fake3"]
     assert "fake2" not in names, "授权范围外的设备不得出现"
+
+def test_self_protect_audited(client):
+    """自保护拦截：MCP 路径同样拒绝且必须落审计（v3.2 补缺口——此前静默返回不留痕）。"""
+    r = call_tool(client, "fake1_echo", {"msg": "rebuild agentdac"})
+    assert r["isError"] and "自保护拦截" in r["content"][0]["text"]
+    lines = client.get("/v1/audit?limit=50", headers=bearer()).json()["lines"]
+    assert any(l.get("event") == "exec_denied" and l.get("reason") == "self_protect"
+               and l.get("via") == "mcp" for l in lines), "自保护拒绝必须落 exec_denied 审计"

@@ -27,6 +27,9 @@ from .config import CMD_MODES
 from .device_templates import (DEVICE_TEMPLATES, all_templates, load_imported, templates_dir, tpl_to_json, validate_template_json)
 import base64 as _b64
 from .ops import OpCatalog, SelfProtectViolation, make_raw_op
+from .secrets_io import (SecretsCryptoError, enabled as _secrets_encrypted,
+                         ensure_zone_crypto, is_secret_file, read_secret,
+                         read_secret_text, write_secret, write_secret_text)
 from .security import (scrypt_hash, scrypt_verify, consteq, new_hex, new_token,
                        SignedCookie, sha256_hex)
 from .sessions import iso as session_iso
@@ -94,6 +97,7 @@ def create_ui_router() -> APIRouter:
         ctx.setdefault("brand", BRAND)
         ctx.setdefault("admin_set", request.app.state.broker.cfg.admin is not None)
         ctx.setdefault("version", VERSION)
+        ctx.setdefault("secrets_encrypted", _secrets_encrypted())
         if admin_sid:
             ctx.setdefault("csrf", _csrf(request.app.state.broker.admin_secret(),
                                          admin_sid))
@@ -482,15 +486,18 @@ def create_ui_router() -> APIRouter:
         pubf = _pub_path(keyp)
         if not keyp.exists():
             import subprocess
+            import tempfile
             keydir.mkdir(parents=True, exist_ok=True)
             os.chmod(keydir, 0o700)
-            subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(keyp),
-                            "-C", f"agentdac-{name}"], check=True, capture_output=True)
-            os.chmod(keyp, 0o600)
-            pubf.parent.mkdir(parents=True, exist_ok=True)
-            os.chmod(pubf.parent, 0o755)
-            if Path(str(keyp) + ".pub").exists():
-                shutil.move(str(keyp) + ".pub", str(pubf))
+            # 生成经临时目录：私钥经 write_secret 落盘（配合私钥区落盘加密）
+            with tempfile.TemporaryDirectory(prefix="agentdac-gen-") as td:
+                tmpk = Path(td) / "broker_key"
+                subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(tmpk),
+                                "-C", f"agentdac-{name}"], check=True, capture_output=True)
+                write_secret(keyp, tmpk.read_bytes())
+                pubf.parent.mkdir(parents=True, exist_ok=True)
+                os.chmod(pubf.parent, 0o755)
+                pubf.write_bytes(tmpk.with_suffix(".pub").read_bytes())
         driver = "local-ssh" if template == "unraid" else "ssh-exec"
         _defaults = TPLS[template].get("defaults", {})
 
@@ -722,13 +729,20 @@ def create_ui_router() -> APIRouter:
         keyp.parent.mkdir(parents=True, exist_ok=True)
         os.chmod(keyp.parent, 0o700)
         try:
-            subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(keyp),
-                            "-C", f"agentdac-{name}"], check=True, capture_output=True)
+            import tempfile
+            # 生成经临时目录：私钥经 write_secret 落盘（配合私钥区落盘加密）
+            with tempfile.TemporaryDirectory(prefix="agentdac-gen-") as td:
+                tmpk = Path(td) / "broker_key"
+                subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(tmpk),
+                                "-C", f"agentdac-{name}"], check=True, capture_output=True)
+                write_secret(keyp, tmpk.read_bytes())
+                pubf = _pub_path(keyp)
+                pubf.parent.mkdir(parents=True, exist_ok=True)
+                pubf.write_bytes(tmpk.with_suffix(".pub").read_bytes())
         except Exception as e:
             state.audit.append({"event": "device_key_regen_failed",
                                 "device": name, "error": str(e)[:150]})
             return _back(err=f"钥匙重新生成失败: {str(e)[:120]}")
-        os.chmod(keyp, 0o600)
         state.audit.append({"event": "device_key_regenerated", "device": name})
         return _back(m="install", dev=name,
                      msg="新钥匙已生成——请继续安装：一键自动安装（输密码）或手动贴公钥")
@@ -896,9 +910,7 @@ def create_ui_router() -> APIRouter:
         # 开启验证码但全局种子未生成 → 自动生成（首次绑定引导）
         if totp_on and state.verifier is None:
             secret = pyotp.random_base32()
-            sp = _secrets_dir() / "totp.secret"
-            sp.write_text(secret + "\n", encoding="utf-8")
-            os.chmod(sp, 0o600)
+            write_secret_text(_secrets_dir() / "totp.secret", secret + "\n")
             state.load()
             state.audit.append({"event": "totp_generated"})
             need_bind = True
@@ -922,7 +934,7 @@ def create_ui_router() -> APIRouter:
         secret_path = _secrets_dir() / "totp.secret"
         if not secret_path.exists():
             return HTMLResponse("尚未生成验证码种子。", status_code=404)
-        secret = secret_path.read_text(encoding="utf-8").strip()
+        secret = read_secret_text(secret_path).strip()
         uri = pyotp.TOTP(secret).provisioning_uri(name="agentdac",
                                                   issuer_name="agentDAC")
         import qrcode
@@ -1300,7 +1312,19 @@ def create_ui_router() -> APIRouter:
             if want["pub"] and pub_dir().exists():
                 t.add(pub_dir(), arcname="pub")
             if want["keys"] and _secrets_dir().exists():
-                t.add(_secrets_dir(), arcname="keys")
+                # 私钥区解包进备份（v3.2：区内文件可能已密文落盘——备份里必须是明文，
+                # 由备份自身的口令加密统一保护；否则换口令恢复时解不开）
+                import io as _io
+                base = _secrets_dir()
+                for f in sorted(base.rglob("*")):
+                    if not f.is_file():
+                        continue
+                    data = read_secret(f)
+                    ti = tarfile.TarInfo(name="keys/" + str(f.relative_to(base)))
+                    ti.size = len(data)
+                    ti.mode = 0o600 if is_secret_file(f) else 0o644
+                    ti.mtime = int(time.time())
+                    t.addfile(ti, _io.BytesIO(data))
         payload = Path(tmp_tar).read_bytes()
         os.unlink(tmp_tar)
         ts = time.strftime("%Y%m%d-%H%M%S")
@@ -1392,6 +1416,13 @@ def create_ui_router() -> APIRouter:
                     os.chmod(f, 0o600 if f.is_file() else 0o700)
                 except OSError:
                     pass
+        # 恢复后按当前口令状态收敛私钥区（设了口令→重新密文化；错口令密文→报错）
+        try:
+            ensure_zone_crypto(_secrets_dir())
+        except SecretsCryptoError as e:
+            state.audit.append({"event": "backup_import_failed",
+                                "reason": str(e)[:150]})
+            return _back(base="/ui/maintenance", err=f"私钥区加密收敛失败: {str(e)[:150]}")
         state.load()
         state.audit.append({"event": "backup_imported"})
         return _back(base="/ui/maintenance", msg="备份导入完成，配置已恢复")
